@@ -49,12 +49,10 @@ class SongLoadMetrics
 	public static function recordChecker(milliseconds:Float):Void
 		checkerMs = milliseconds;
 
-	public static function recordPlan(plan:SongLoadPlan):Void
+	public static function recordPlan(compileMilliseconds:Float, cacheHit:Bool):Void
 	{
-		if (plan == null)
-			return;
-		planMs = plan.compileMs;
-		planCacheHit = plan.cacheHit;
+		planMs = compileMilliseconds;
+		planCacheHit = cacheHit;
 	}
 
 	public static function beginAssets(count:Int):Void
