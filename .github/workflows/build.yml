@@ -57,50 +57,19 @@ jobs:
             ~/.gradle/wrapper
 
       - name: Configure Android
-        env:
-          PLAYSTORE_FIREBASE: ${{ secrets.PLAYSTORE_FIREBASE }}
         run: |
           haxelib run lime config ANDROID_SDK $ANDROID_HOME
           haxelib run lime config ANDROID_NDK_ROOT $ANDROID_NDK_HOME
           haxelib run lime config JAVA_HOME $JAVA_HOME_17_X64
           haxelib run lime config ANDROID_SETUP true
-          printf '%s' "$PLAYSTORE_FIREBASE" > ./setup/google-services.json
 
       - name: Compile
         run: haxelib run lime build ${{ inputs.buildArgs }}
 
-      # Solo en ejecuciones manuales, para no alargar cada push
-      - name: Upload debugging symbols (Android)
-        if: github.event_name == 'workflow_dispatch'
-        run: sh ./setup/firebase_spell.sh
-
-      - name: Sign APK with the proper key
-        env:
-          OUT_DIR: ./export/release/android/bin/app/build/outputs/apk/release
-          SIGNING_KEY: ${{ secrets.MIKOLKA_PASSWORD }}
-          SIGNING_ALIAS: pslice
-          SIGNING_FILE: ${{ secrets.MIKOLKA_KEYSTORE }}
-        run: |
-          rm -f ./key.keystore
-          printf '%s' "$SIGNING_FILE" | base64 -d > ./key.keystore
-          sha256sum ./key.keystore
-
-          mv "$OUT_DIR/${PROJECT_NAME}-release.apk" "$OUT_DIR/${PROJECT_NAME}-unsigned.apk"
-          $ANDROID_HOME/build-tools/35.0.1/zipalign -P 16 -f -v 4 "$OUT_DIR/${PROJECT_NAME}-unsigned.apk" "$OUT_DIR/${PROJECT_NAME}-release.apk" > /dev/null
-          $ANDROID_HOME/build-tools/35.0.1/apksigner sign --ks key.keystore --ks-key-alias $SIGNING_ALIAS --ks-pass "env:SIGNING_KEY" --key-pass "env:SIGNING_KEY" "$OUT_DIR/${PROJECT_NAME}-release.apk"
-          rm "$OUT_DIR/${PROJECT_NAME}-unsigned.apk"
-
-      - name: Upload Artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: ${{ inputs.artifactName }}
-          path: ${{ inputs.artifactPath }}
-          if-no-files-found: error
-          compression-level: 0
-
-      # Sin borrar caches viejos: cada run guarda uno nuevo y GitHub elimina los antiguos solo
+      # Se guarda JUSTO despues de compilar y aunque algo falle despues (o falle Gradle):
+      # los ~30 min de C++ no se vuelven a perder.
       - name: Save build cache
-        if: success()
+        if: ${{ !cancelled() && hashFiles('export/release/android/obj/**') != '' }}
         uses: actions/cache/save@v4
         with:
           key: ${{ inputs.cachePath }}-${{ github.run_id }}
@@ -109,3 +78,49 @@ jobs:
             export/release/android/obj/
             ~/.gradle/caches
             ~/.gradle/wrapper
+
+      - name: Sign APK
+        env:
+          OUT_DIR: ./export/release/android/bin/app/build/outputs/apk/release
+          SIGNING_KEY: ${{ secrets.MIKOLKA_PASSWORD }}
+          SIGNING_ALIAS: pslice
+          SIGNING_FILE: ${{ secrets.MIKOLKA_KEYSTORE }}
+        run: |
+          set -e
+          ls -la "$OUT_DIR"
+
+          # Usa la version mas nueva de build-tools que tenga el runner
+          BT="$ANDROID_HOME/build-tools/$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -n 1)"
+          echo "Build-tools: $BT"
+
+          rm -f ./key.keystore
+          if [ -n "$SIGNING_FILE" ] && [ -n "$SIGNING_KEY" ]; then
+            printf '%s' "$SIGNING_FILE" | base64 -d > ./key.keystore
+          else
+            echo "::warning::No hay secrets de firma (MIKOLKA_KEYSTORE / MIKOLKA_PASSWORD). Se firma con una llave temporal generada en este build."
+            SIGNING_KEY=android
+            keytool -genkeypair -keystore ./key.keystore -alias "$SIGNING_ALIAS" \
+              -keyalg RSA -keysize 2048 -validity 10000 \
+              -storepass "$SIGNING_KEY" -keypass "$SIGNING_KEY" \
+              -dname "CN=FNF Custom Engine, O=Custom, C=PY"
+          fi
+          export SIGNING_KEY
+
+          APK="$(ls "$OUT_DIR"/*.apk | head -n 1)"
+          echo "APK de entrada: $APK"
+          mv "$APK" "$OUT_DIR/unsigned.apk"
+          "$BT/zipalign" -P 16 -f -v 4 "$OUT_DIR/unsigned.apk" "$OUT_DIR/${PROJECT_NAME}-release.apk" > /dev/null
+          "$BT/apksigner" sign --ks key.keystore --ks-key-alias "$SIGNING_ALIAS" \
+            --ks-pass "env:SIGNING_KEY" --key-pass "env:SIGNING_KEY" \
+            "$OUT_DIR/${PROJECT_NAME}-release.apk"
+          rm -f "$OUT_DIR/unsigned.apk"
+          rm -f ./key.keystore
+          ls -la "$OUT_DIR"
+
+      - name: Upload Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ inputs.artifactName }}
+          path: ${{ inputs.artifactPath }}
+          if-no-files-found: error
+          compression-level: 0
