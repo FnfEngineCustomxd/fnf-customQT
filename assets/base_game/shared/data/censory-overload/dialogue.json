@@ -1,0 +1,33 @@
+{
+	"dialogue": [
+		{
+			"expression": "talk",
+			"text": "So you're the one causing the commotion.",
+			"boxState": "normal",
+			"sound": "",
+			"speed": 0.05,
+			"portrait": "kb"
+		},
+		{
+			"expression": "shocked",
+			"text": "",
+			"boxState": "normal",
+			"speed": 0.015,
+			"portrait": "bf"
+		},
+		{
+			"expression": "talk",
+			"text": "I won't allow QT to lose.",
+			"boxState": "normal",
+			"speed": 0.05,
+			"portrait": "kb"
+		},
+		{
+			"expression": "talk",
+			"text": "Nothing personal kid.",
+			"boxState": "normal",
+			"speed": 0.09,
+			"portrait": "kb"
+		}
+	]
+}

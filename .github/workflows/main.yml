@@ -1,0 +1,38 @@
+name: Build Android
+
+on:
+  push:
+    branches: [master-dev]
+    paths-ignore:
+      - '**.md'
+  workflow_dispatch:
+
+# Si haces push de nuevo, cancela el build anterior en vez de esperar
+concurrency:
+  group: android-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  Dependencies:
+    name: Libraries cache
+    permissions:
+      contents: read
+    uses: ./.github/workflows/dependencies.yml
+    with:
+      CACHE_NAME: P-Slice.1.0.mobile-cache
+      setupScript: sh ./setup/mobile.sh
+
+  BuildAndroid:
+    name: Build Android
+    needs: Dependencies
+    permissions:
+      contents: read
+    uses: ./.github/workflows/build.yml
+    secrets: inherit
+    with:
+      # -arm64: solo compila 64 bits (mucho mas rapido). Quitalo si necesitas armv7.
+      buildArgs: android -arm64
+      cacheLibrariesPath: P-Slice.1.0.mobile-cache
+      cachePath: P-Slice.1.0.build-android
+      artifactName: P-Slice.1.0.android
+      artifactPath: export/release/android/bin/app/build/outputs/apk/release/*.apk
