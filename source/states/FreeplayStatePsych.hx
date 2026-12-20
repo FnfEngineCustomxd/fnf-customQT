@@ -88,10 +88,8 @@ class FreeplayStatePsych extends MusicBeatState
 		{
 			FlxTransitionableState.skipNextTransIn = true;
 			persistentUpdate = false;
-			MusicBeatState.switchStateFactory(() -> new states.ErrorState(Language.getPhrase('freeplay.errors.no_weeks',
-				'NO WEEKS ADDED FOR FREEPLAY\n\nPress {1} to go to the Week Editor Menu.\nPress {2} to return to Main Menu.', [accept, reject]),
-				function() MusicBeatState.switchStateFactory(() -> new states.editors.WeekEditorState(), states.editors.WeekEditorState),
-				function() MusicBeatState.switchState(MainMenuStateSelector.create())), states.ErrorState);
+			trace(Language.getPhrase('freeplay.errors.no_weeks', 'NO WEEKS ADDED FOR FREEPLAY\n\nPress {1} to go to the Week Editor Menu.\nPress {2} to return to Main Menu.', [accept, reject]));
+			MusicBeatState.switchState(new mikolka.vslice.ui.MainMenuState());
 			return;
 		}
 
@@ -389,14 +387,14 @@ class FreeplayStatePsych extends MusicBeatState
 			{
 				persistentUpdate = false;
 				FlxG.sound.play(Paths.sound('cancelMenu'));
-				MusicBeatState.switchState(MainMenuStateSelector.create());
+				MusicBeatState.switchState(new mikolka.vslice.ui.MainMenuState());
 			}
 		}
 
 		if ((FlxG.keys.justPressed.CONTROL || touchPad.buttonC.justPressed) && !player.playingMusic)
 		{
 			persistentUpdate = false;
-			openSubState(backend.ScriptableSubstate.tryCreate('options.GameplayChangersSubstate', new GameplayChangersSubstate()));
+			openSubState(new GameplayChangersSubstate());
 			removeTouchPad();
 		}
 		else if (FlxG.keys.justPressed.SPACE || touchPad.buttonX.justPressed)
@@ -426,7 +424,7 @@ class FreeplayStatePsych extends MusicBeatState
 
 						if (loadedVocals != null && loadedVocals.length > 0)
 						{
-							vocals.load(loadedVocals);
+							vocals.loadEmbedded(loadedVocals);
 							FlxG.sound.list.add(vocals);
 							vocals.persist = vocals.looped = true;
 							vocals.volume = 0.8;
@@ -449,7 +447,7 @@ class FreeplayStatePsych extends MusicBeatState
 
 						if (loadedVocals != null && loadedVocals.length > 0)
 						{
-							opponentVocals.load(loadedVocals);
+							opponentVocals.loadEmbedded(loadedVocals);
 							FlxG.sound.list.add(opponentVocals);
 							opponentVocals.persist = opponentVocals.looped = true;
 							opponentVocals.volume = 0.8;
@@ -500,9 +498,9 @@ class FreeplayStatePsych extends MusicBeatState
 			if (PlayState._lastLoadedModDirectory != Mods.currentModDirectory)
 			{
 				trace('CHANGED MOD DIRECTORY, RELOADING STUFF');
-				Paths.freeGraphicsFromMemory();
+				CacheSystem.clearStoredMemory();
+				CacheSystem.clearUnusedMemory();
 			}
-			LoadingState.returnState = FreeplayStateSelector.create();
 			LoadingState.prepareToSong();
 			LoadingState.loadAndSwitchState(new PlayState());
 			#if !SHOW_LOADING_SCREEN FlxG.sound.music.stop(); #end
@@ -654,7 +652,7 @@ class FreeplayStatePsych extends MusicBeatState
 
 		Mods.currentModDirectory = songs[curSelected].folder;
 		PlayState.storyWeek = songs[curSelected].week;
-		Difficulty.loadForSong(songs[curSelected].songName);
+		Difficulty.loadFromWeek();
 
 		var savedDiff:String = songs[curSelected].lastDifficulty;
 		var lastDiff:Int = Difficulty.list.indexOf(lastDifficultyName);

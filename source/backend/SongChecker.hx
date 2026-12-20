@@ -94,11 +94,32 @@ class SongChecker
 	public static function inspectRequest(chartName:String, songFolder:String):SongCheckReport
 	{
 		var report = new SongCheckReport(chartName, songFolder);
-		report.chartPath = Song.resolveChartPath(chartName, songFolder);
+		report.chartPath = resolveChartPath(chartName, songFolder);
 		if (report.chartPath == null)
 			report.add(ERROR, 'missing-chart', Language.getPhrase('errors.song_checker.issues.missing_chart',
-				'Chart not found for this difficulty.'), Song.expectedChartPath(chartName, songFolder));
+				'Chart not found for this difficulty.'), expectedChartPath(chartName, songFolder));
 		return report;
+	}
+
+	/** Same path Song.getChart() reads from: data/<folder>/<chart>.json (mods first, then assets). */
+	public static function expectedChartPath(chartName:String, songFolder:String):String
+	{
+		var formattedFolder:String = Paths.formatToSongPath(songFolder);
+		var formattedSong:String = Paths.formatToSongPath(chartName);
+		return Paths.json('$formattedFolder/$formattedSong');
+	}
+
+	/** Returns the chart path if the file exists, or null if it is missing. */
+	public static function resolveChartPath(chartName:String, songFolder:String):Null<String>
+	{
+		var path:String = expectedChartPath(chartName, songFolder);
+		#if MODS_ALLOWED
+		if (NativeFileSystem.exists(path))
+			return path;
+		#end
+		if (openfl.utils.Assets.exists(path))
+			return path;
+		return null;
 	}
 
 	public static function inspectSong(report:SongCheckReport, song:SwagSong):SongCheckReport
