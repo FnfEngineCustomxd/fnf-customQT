@@ -1,8 +1,9 @@
 package shaders;
 
+import flixel.FlxG;
 import flixel.addons.display.FlxRuntimeShader;
 
-using std.StringTools;
+using StringTools;
 
 /**
  * Capa de compatibilidad para shaders en tiempo de ejecución.

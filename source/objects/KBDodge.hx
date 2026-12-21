@@ -5,7 +5,7 @@ import flixel.FlxSprite;
 import flixel.util.FlxTimer;
 import flixel.graphics.FlxGraphic;
 
-using std.StringTools;
+using StringTools;
 
 /**
  * Mecánica "KB" (alertas + sierra + esquive con SPACE), portada del script KB_Dodge.lua.
