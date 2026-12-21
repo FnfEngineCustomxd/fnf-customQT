@@ -34,5 +34,5 @@ jobs:
       buildArgs: android -arm64
       cacheLibrariesPath: P-Slice.1.0.mobile-cache
       cachePath: P-Slice.1.0.build-android
-      artifactName: P-Slice.1.0.android
+      artifactName: QTEngine.android
       artifactPath: export/release/android/bin/app/build/outputs/apk/release/*.apk

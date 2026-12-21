@@ -5,14 +5,14 @@
 	xsi:schemaLocation="http://lime.openfl.org/project/1.0.4 http://lime.openfl.org/xsd/project-1.0.4.xsd">
 	<!-- _________________________ Application Settings _________________________ -->
 
-	<app unless="PROFILE_BUILD || mobile" title="Friday Night Funkin': P-Slice Engine"
-		file="PSliceEngine" packageName="com.mikolka9144.pslice" package="com.mikolka9144.pslice"
+	<app unless="PROFILE_BUILD || mobile" title="QT++ Engine"
+		file="QTEngine" packageName="com.qtengine.jozxito" package="com.qtengine.jozxito"
 		main="Main" version="3.4.2" company="mikolka9144" />
-	<app if="PROFILE_BUILD" title="P-Slice Engine Profiling build" file="PSliceEngine"
-		packageName="com.mikolka9144.testPslice" package="com.mikolka9144.testPslice" main="Main"
+	<app if="PROFILE_BUILD" title="QT++ Engine Profiling build" file="QTEngine"
+		packageName="com.qtengine.jozxito.test" package="com.qtengine.jozxito.test" main="Main"
 		version="3.4.2" company="mikolka9144" />
-	<app if="mobile" unless="PROFILE_BUILD" title="P-Slice Engine" file="PSliceEngine"
-		packageName="com.mikolka9144.pslice" package="com.mikolka9144.pslice" main="Main"
+	<app if="mobile" unless="PROFILE_BUILD" title="QT++ Engine" file="QTEngine"
+		packageName="com.qtengine.jozxito" package="com.qtengine.jozxito" main="Main"
 		version="3.4.2" company="mikolka9144" />
 	<!--Switch
 	Export with Unique ApplicationID and Icon-->

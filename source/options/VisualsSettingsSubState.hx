@@ -108,6 +108,19 @@ class VisualsSettingsSubState extends BaseOptionsMenu
 		option.decimals = 1;
 		addOption(option);
 
+		var option:Option = new Option('Millisecond Meter',
+			'Shows how early (-) or late (+) you hit each note, in ms.',
+			'showMs',
+			BOOL);
+		addOption(option);
+
+		var option:Option = new Option('HUD Style',
+			'Psych: full score line.\nV-Slice: score only, red/green and smoother bar.',
+			'hudStyle',
+			STRING,
+			['Psych', 'V-Slice']);
+		addOption(option);
+
 		var option:Option = new Option('Hide HUD',
 			'If checked, hides most HUD elements.',
 			'hideHud',
@@ -162,6 +175,13 @@ class VisualsSettingsSubState extends BaseOptionsMenu
 		addOption(option);
 
 		option.onChange = onChangeFPSCounter;
+
+		var option:Option = new Option('FPS Style',
+			'Original, Psych Engine or zRamirez counter.',
+			'fpsStyle',
+			STRING,
+			['Original', 'Psych', 'zRamirez']);
+		addOption(option);
 
 		var option:Option = new Option('FPS Rework',
 			'If checked, uses the reworked version of FPS counter.',

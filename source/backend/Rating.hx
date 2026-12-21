@@ -28,7 +28,9 @@ class Rating
 
 	public static function loadDefault():Array<Rating>
 	{
-		var ratingsData:Array<Rating> = [new Rating('sick')]; //highest rating goes first
+		var epic:Rating = new Rating('epic'); //highest rating goes first
+		epic.score = 500;
+		var ratingsData:Array<Rating> = [epic, new Rating('sick')];
 
 		var rating:Rating = new Rating('good');
 		rating.ratingMod = 0.67;

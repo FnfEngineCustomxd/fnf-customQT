@@ -1,0 +1,20 @@
+package options;
+
+import options.Option;
+
+class OtherSettingsSubState extends BaseOptionsMenu
+{
+	public function new()
+	{
+		title = Language.getPhrase('others_menu', 'Others');
+		rpcTitle = 'Other Settings Menu';
+
+		var option:Option = new Option('Script Safe Mode',
+			'Fixes curly quotes and invisible characters in memory,\nand disables functions that keep crashing.',
+			'safeScripts',
+			BOOL);
+		addOption(option);
+
+		super();
+	}
+}

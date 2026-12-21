@@ -34,20 +34,6 @@ class GameplaySettingsSubState extends BaseOptionsMenu
 			BOOL);
 		addOption(option);
 
-		var option:Option = new Option('KB Dodge Mechanic',
-			"If checked, songs with KB events get the saw attacks.\nPress SPACE to dodge them. Uncheck to play those songs normally.",
-			'kbDodge',
-			BOOL);
-		option.onChange = onChangeKBDodge;
-		addOption(option);
-
-		var option:Option = new Option('KB Dodge Mechanic 2',
-			"Alternative version of the KB Dodge (3 chances, glitch overlay, dodge cooldown).\nCan't be enabled together with KB Dodge Mechanic. Press SPACE to dodge.",
-			'kbDodge2',
-			BOOL);
-		option.onChange = onChangeKBDodge2;
-		addOption(option);
-
 		var option:Option = new Option('Bad/Shit Keep Combo',
 			"If checked, hitting a Bad or Shit rating won't reset your combo.",
 			'keepComboOnBad',
@@ -173,18 +159,5 @@ class GameplaySettingsSubState extends BaseOptionsMenu
 	function onChangeVibration()
 	{
 		HapticUtil.vibrate(0, Constants.DEFAULT_VIBRATION_DURATION);
-	}
-
-	// Las dos versiones de KB Dodge son excluyentes: al activar una se apaga la otra.
-	function onChangeKBDodge()
-	{
-		if (ClientPrefs.data.kbDodge)
-			ClientPrefs.data.kbDodge2 = false;
-	}
-
-	function onChangeKBDodge2()
-	{
-		if (ClientPrefs.data.kbDodge2)
-			ClientPrefs.data.kbDodge = false;
 	}
 }

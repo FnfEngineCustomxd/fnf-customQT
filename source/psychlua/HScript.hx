@@ -103,6 +103,8 @@ class HScript extends Iris
 			if(f.contains('/') && !f.contains('\n')) {
 				scriptThing = NativeFileSystem.getContent(f);
 				scriptName = f;
+				if (ClientPrefs.data.safeScripts && scriptThing != null)
+					scriptThing = backend.ScriptGuard.clean(scriptThing, false);
 			}
 		}
 		#if LUA_ALLOWED

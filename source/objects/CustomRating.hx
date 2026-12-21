@@ -7,7 +7,6 @@ import flixel.tweens.FlxEase;
 import flixel.tweens.FlxTween;
 import flixel.util.FlxTimer;
 import backend.ClientPrefs;
-import backend.Conductor;
 import backend.Paths;
 import states.PlayState;
 
@@ -15,7 +14,6 @@ import states.PlayState;
 class CustomRating extends FlxSpriteGroup
 {
 	static inline var PIXEL_SCALE:Float = 6;
-	static inline var EPIC_MS:Float = 22.5;
 	static inline var RATING_BOUNCE:Float = 1.14;
 	static inline var COMBO_BOUNCE:Float = 1.06;
 	static inline var HIDE_DELAY:Float = 0.68;
@@ -51,11 +49,8 @@ class CustomRating extends FlxSpriteGroup
 			Paths.image(imagePath('num$i'));
 	}
 
-	public function hit(rating:String, strumTime:Float)
-	{
-		var diff:Float = Math.abs(strumTime - Conductor.songPosition + ClientPrefs.data.ratingOffset);
-		show(diff <= EPIC_MS ? 'epic' : rating);
-	}
+	public function hit(rating:String)
+		show(rating);
 
 	public function miss()
 		show('miss');

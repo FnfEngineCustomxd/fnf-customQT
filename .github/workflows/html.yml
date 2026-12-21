@@ -3,7 +3,7 @@ on:
 
 env:
   HAXE_VERSION: 4.3.6
-  PROJECT_NAME: PSliceEngine
+  PROJECT_NAME: QTEngine
   cacheLibrariesPath: P-Slice.1.0.desktop-cache
 
 jobs:

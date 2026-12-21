@@ -14,6 +14,8 @@ class OptionsState extends MusicBeatState
 		'Graphics',
 		'Visuals',
 		'Gameplay',
+		'KB Dodge',
+		'Others',
 		'P-Slice Options',
 		'V-Slice Options',
 		#if TRANSLATIONS_ALLOWED  'Language', #end
@@ -54,6 +56,10 @@ class OptionsState extends MusicBeatState
 				openSubState(new options.VisualsSettingsSubState());
 			case 'Gameplay':
 				openSubState(new options.GameplaySettingsSubState());
+			case 'Others':
+				openSubState(new options.OtherSettingsSubState());
+			case 'KB Dodge':
+				openSubState(new options.KBDodgeSettingsSubState());
 			case 'Adjust Delay and Combo':
 				MusicBeatState.switchState(new options.NoteOffsetState());
 			case 'P-Slice Options':
@@ -112,6 +118,9 @@ class OptionsState extends MusicBeatState
 
 		changeSelection(0,true);
 		ClientPrefs.saveSettings();
+
+		// Precarga para que el primer submenú no tenga que cargarlo al abrirse
+		Paths.getSparrowAtlas('checkboxanim');
 
 		#if TOUCH_CONTROLS_ALLOWED
 		addTouchPad('UP_DOWN', 'A_B');

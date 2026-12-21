@@ -1,6 +1,7 @@
 package objects;
 
 import flixel.FlxBasic;
+import backend.ClientPrefs;
 import flixel.FlxSprite;
 import flixel.util.FlxTimer;
 import flixel.graphics.FlxGraphic;
@@ -134,7 +135,7 @@ class KBDodge2 extends FlxBasic
 			alert.animation.addByPrefix('alertTRIPLE', 'kb_attack_animation_alert-triple', 24, false);
 			alert.animation.addByPrefix('alertQUAD', 'kb_attack_animation_alert-quad', 24, false);
 		}
-		alert.cameras = [game.camHUD];
+		alert.cameras = ClientPrefs.data.kbAlertVisible ? [game.camHUD] : [];
 		alert.alpha = 0.001;
 		alert.visible = false;
 
@@ -147,7 +148,7 @@ class KBDodge2 extends FlxBasic
 			alert5.antialiasing = aa;
 			alert5.animation.addByPrefix('alertQUINT', 'Attack_alert-QN', 24, false);
 		}
-		alert5.cameras = [game.camHUD];
+		alert5.cameras = ClientPrefs.data.kbAlertVisible ? [game.camHUD] : [];
 		alert5.alpha = 0.001;
 		alert5.visible = false;
 
@@ -160,7 +161,7 @@ class KBDodge2 extends FlxBasic
 			alert6.antialiasing = aa;
 			alert6.animation.addByPrefix('alertSIX', 'Attack_alert-DS', 24, false);
 		}
-		alert6.cameras = [game.camHUD];
+		alert6.cameras = ClientPrefs.data.kbAlertVisible ? [game.camHUD] : [];
 		alert6.alpha = 0.001;
 		alert6.visible = false;
 
@@ -233,6 +234,8 @@ class KBDodge2 extends FlxBasic
 		game.add(alert);
 		game.add(alert5);
 		game.add(alert6);
+		if (!ClientPrefs.data.kbSawVisible)
+			saw.cameras = [];
 		game.add(saw);
 		if (vignette != null)
 			game.add(vignette);
@@ -391,7 +394,13 @@ class KBDodge2 extends FlxBasic
 	{
 		var snd = Paths.sound(path);
 		if (snd != null)
+		{
+			if (ALERT_SOUNDS.indexOf(path) != -1)
+				volume *= ClientPrefs.data.kbAlertVolume;
+			else if (ATTACK_SOUNDS.indexOf(path) != -1 || path == 'bonk')
+				volume *= ClientPrefs.data.kbSawVolume;
 			FlxG.sound.play(snd, volume);
+		}
 	}
 
 	// ----------------------------------------------------------------------

@@ -285,6 +285,7 @@ class PlayState extends MusicBeatState
 
 	override public function create()
 	{
+		backend.ScriptGuard.reset();
 		// trace('Playback Rate: ' + playbackRate);
 		_lastLoadedModDirectory = Mods.currentModDirectory;
 		#if STRICT_LOADING_SCREEN
@@ -555,9 +556,10 @@ class PlayState extends MusicBeatState
 
 		healthBar = new Bar(0, FlxG.height * (!ClientPrefs.data.downScroll ? 0.89 : 0.11), 'healthBar', function()
 		{
-			if (ClientPrefs.data.vsliceSmoothBar)
+			if (ClientPrefs.data.vsliceSmoothBar || ClientPrefs.data.hudStyle == 'V-Slice')
 			{
-				healthLerp = FlxMath.lerp(healthLerp, health, 0.15);
+				// Igual de suave a 60, 90 o 120 FPS
+				healthLerp = FlxMath.lerp(health, healthLerp, Math.exp(-FlxG.elapsed * 9));
 				return healthLerp;
 			}
 			return health;
@@ -587,6 +589,14 @@ class PlayState extends MusicBeatState
 		scoreTxt.scrollFactor.set();
 		scoreTxt.borderSize = 1.25;
 		scoreTxt.visible = !ClientPrefs.data.hideHud;
+		if (ClientPrefs.data.hudStyle == 'V-Slice')
+		{
+			// Solo el score, a la derecha debajo de la barra
+			scoreTxt.x = healthBar.x;
+			scoreTxt.fieldWidth = healthBar.width;
+			scoreTxt.alignment = RIGHT;
+			scoreTxt.y = healthBar.y + 30;
+		}
 		updateScore(false);
 		uiGroup.add(scoreTxt);
 
@@ -697,6 +707,17 @@ class PlayState extends MusicBeatState
 		customRating = new objects.CustomRating(this);
 		add(customRating);
 
+		if (ClientPrefs.data.showMs)
+		{
+			msText = new FlxText(0, FlxG.height * 0.5 + 60, FlxG.width, "", 24);
+			msText.setFormat(Paths.font("vcr.ttf"), 24, FlxColor.WHITE, CENTER, FlxTextBorderStyle.OUTLINE, FlxColor.BLACK);
+			msText.borderSize = 2;
+			msText.scrollFactor.set();
+			msText.cameras = [camHUD];
+			msText.alpha = 0;
+			add(msText);
+		}
+
 		callOnScripts('onCreatePost');
 
 		var splash:NoteSplash = new NoteSplash();
@@ -797,7 +818,7 @@ class PlayState extends MusicBeatState
 
 	public function reloadHealthBarColors()
 	{
-		if (ClientPrefs.data.vsliceLegacyBar)
+		if (ClientPrefs.data.vsliceLegacyBar || ClientPrefs.data.hudStyle == 'V-Slice')
 			healthBar.setColors(FlxColor.RED, FlxColor.LIME);
 		else
 			healthBar.setColors(FlxColor.fromRGB(dad.healthColorArray[0], dad.healthColorArray[1], dad.healthColorArray[2]),
@@ -1298,7 +1319,7 @@ class PlayState extends MusicBeatState
 	// cool right? -Crow
 	public dynamic function updateScore(miss:Bool = false, scoreBop:Bool = true)
 	{
-		if (ClientPrefs.data.vsliceLegacyBar)
+		if (ClientPrefs.data.vsliceLegacyBar || ClientPrefs.data.hudStyle == 'V-Slice')
 			scoreBop = false;
 		var ret:Dynamic = callOnScripts('preUpdateScore', [miss], true);
 		if (ret == LuaUtils.Function_Stop)
@@ -1313,6 +1334,12 @@ class PlayState extends MusicBeatState
 
 	public dynamic function updateScoreText()
 	{
+		if (ClientPrefs.data.hudStyle == 'V-Slice')
+		{
+			scoreTxt.text = 'Score: ' + flixel.util.FlxStringUtil.formatMoney(songScore, false);
+			return;
+		}
+
 		var str:String = Language.getPhrase('rating_$ratingName', ratingName);
 		if (totalPlayed != 0)
 		{
@@ -1330,10 +1357,10 @@ class PlayState extends MusicBeatState
 
 	public dynamic function fullComboFunction()
 	{
-		var sicks:Int = ratingsData[0].hits;
-		var goods:Int = ratingsData[1].hits;
-		var bads:Int = ratingsData[2].hits;
-		var shits:Int = ratingsData[3].hits;
+		var sicks:Int = ratingsData[0].hits + ratingsData[1].hits; // epic + sick
+		var goods:Int = ratingsData[2].hits;
+		var bads:Int = ratingsData[3].hits;
+		var shits:Int = ratingsData[4].hits;
 
 		ratingFC = "";
 		if (songMisses == 0)
@@ -2875,10 +2902,10 @@ public function endSong()
 			score: songScore,
 			accPoints: accPts,
 
-			sick: ratingsData[0].hits,
-			good: ratingsData[1].hits,
-			bad: ratingsData[2].hits,
-			shit: ratingsData[3].hits,
+			sick: ratingsData[0].hits + ratingsData[1].hits,
+			good: ratingsData[2].hits,
+			bad: ratingsData[3].hits,
+			shit: ratingsData[4].hits,
 			missed: songMisses,
 			combo: combo,
 			maxCombo: maxCombo,
@@ -3158,6 +3185,10 @@ public var showRating:Bool = true;
 public var comboGroup:FlxSpriteGroup;
 // Ratings personalizados (objects/CustomRating.hx)
 var customRating:objects.CustomRating;
+
+// Medidor de ms: un solo texto reutilizado en cada nota
+var msText:FlxText;
+var msTween:FlxTween;
 var lastTimeShown:Int = -1;
 // Stores HUD Objects in a Group
 public var uiGroup:FlxSpriteGroup;
@@ -3184,6 +3215,18 @@ private function cachePopUpScore()
 	}
 }
 
+// Negativo = temprano, positivo = tarde
+private function showNoteMs(ms:Float):Void
+{
+	var value:Float = Math.round(ms * 10) / 10;
+	msText.text = (value > 0 ? '+' : '') + value + ' ms';
+	msText.color = Math.abs(ms) <= ClientPrefs.data.epicWindow ? FlxColor.CYAN : (value < 0 ? FlxColor.ORANGE : FlxColor.YELLOW);
+	if (msTween != null)
+		msTween.cancel();
+	msText.alpha = 1;
+	msTween = FlxTween.tween(msText, {alpha: 0}, 0.2, {startDelay: 0.5});
+}
+
 private function popUpScore(note:Note = null):Void
 {
 	var noteDiff:Float = Math.abs(note.strumTime - Conductor.songPosition + ClientPrefs.data.ratingOffset);
@@ -3207,6 +3250,9 @@ private function popUpScore(note:Note = null):Void
 
 	// tryna do MS based judgment due to popular demand
 	var daRating:Rating = Conductor.judgeNote(ratingsData, noteDiff / playbackRate);
+
+	if (msText != null && !cpuControlled && !ClientPrefs.data.hideHud)
+		showNoteMs((Conductor.songPosition - note.strumTime - ClientPrefs.data.ratingOffset) / playbackRate);
 
 	if (!ClientPrefs.data.keepComboOnBad && (daRating.name == "bad" || daRating.name == "shit")) combo = 0; //V-Slice combo thingy
 
@@ -3877,7 +3923,7 @@ public function goodNoteHit(note:Note):Void
 			if (combo > 9999)
 				combo = 9999;
 			popUpScore(note);
-			customRating.hit(note.rating, note.strumTime);
+			customRating.hit(note.rating);
 		}
 		else if (!guitarHeroSustains)
 		{ // ? Legacy scoring for sustains
@@ -4272,9 +4318,20 @@ public function callOnHScript(funcToCall:String, args:Array<Dynamic> = null, ?ig
 		if (script == null || !script.exists(funcToCall) || exclusions.contains(script.origin))
 			continue;
 
+		var guardKey:String = '${script.origin}:$funcToCall';
+		if (backend.ScriptGuard.blocked(guardKey))
+			continue;
+
 		try
 		{
 			var callValue = script.call(funcToCall, args);
+			if (callValue == null) // Iris ya mostró el error
+			{
+				if (backend.ScriptGuard.fail(guardKey, 'runtime error'))
+					addTextToDebug('Safe Mode: $funcToCall disabled in ${script.origin}', FlxColor.YELLOW);
+				continue;
+			}
+			backend.ScriptGuard.success(guardKey);
 			var myValue:Dynamic = callValue.returnValue;
 
 			if ((myValue == LuaUtils.Function_StopHScript || myValue == LuaUtils.Function_StopAll)
@@ -4291,6 +4348,8 @@ public function callOnHScript(funcToCall:String, args:Array<Dynamic> = null, ?ig
 		catch (e:Dynamic)
 		{
 			addTextToDebug('ERROR (${script.origin}: $funcToCall) - $e', FlxColor.RED);
+			if (backend.ScriptGuard.fail(guardKey, Std.string(e)))
+				addTextToDebug('Safe Mode: $funcToCall disabled in ${script.origin}', FlxColor.YELLOW);
 		}
 	}
 	#end

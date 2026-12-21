@@ -1,6 +1,7 @@
 package objects;
 
 import flixel.FlxBasic;
+import backend.ClientPrefs;
 import flixel.FlxSprite;
 import flixel.util.FlxTimer;
 import flixel.graphics.FlxGraphic;
@@ -112,7 +113,7 @@ class KBDodge extends FlxBasic
 			alert.animation.addByPrefix('alertTRIPLE', 'kb_attack_animation_alert-triple', 24, false);
 			alert.animation.addByPrefix('alertQUAD', 'kb_attack_animation_alert-quad', 24, false);
 		}
-		alert.cameras = [game.camHUD];
+		alert.cameras = ClientPrefs.data.kbAlertVisible ? [game.camHUD] : [];
 		alert.alpha = 0.001;
 		alert.visible = false; // no se dibuja hasta usarse
 
@@ -150,6 +151,8 @@ class KBDodge extends FlxBasic
 		input = new KBTouchDodge(game);
 		game.add(this);
 		game.add(alert);
+		if (!ClientPrefs.data.kbSawVisible)
+			saw.cameras = [];
 		game.add(saw);
 		if (vignette != null)
 			game.add(vignette);
@@ -290,7 +293,7 @@ class KBDodge extends FlxBasic
 	function alertSequence(type:Int, sound:Bool):Void
 	{
 		if (sound)
-			FlxG.sound.play(Paths.sound(ALERT_SOUNDS[type - 1]));
+			FlxG.sound.play(Paths.sound(ALERT_SOUNDS[type - 1]), ClientPrefs.data.kbAlertVolume);
 		alertAnim(ALERT_ANIMS[type - 1]);
 	}
 
@@ -346,7 +349,7 @@ class KBDodge extends FlxBasic
 		game.camHUD.shake(0.001675, 0.5);
 
 		if (sound)
-			FlxG.sound.play(Paths.sound(ATTACK_SOUNDS[type - 1]), 0.765);
+			FlxG.sound.play(Paths.sound(ATTACK_SOUNDS[type - 1]), 0.765 * ClientPrefs.data.kbSawVolume);
 
 		sawAnim('fire');
 
@@ -386,7 +389,7 @@ class KBDodge extends FlxBasic
 		reduceHP();
 
 		if (game.health >= maxHP)
-			FlxG.sound.play(Paths.sound('bonk'));
+			FlxG.sound.play(Paths.sound('bonk'), ClientPrefs.data.kbSawVolume);
 		else
 			sawGameOver = true;
 	}

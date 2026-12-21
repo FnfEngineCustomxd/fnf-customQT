@@ -1,6 +1,7 @@
 package objects;
 
 import flixel.FlxSprite;
+import backend.ClientPrefs;
 
 /**
  * Entrada de esquive (SPACE + táctil con buffer), portada de KB_Dodge.lua.
@@ -23,6 +24,9 @@ class KBTouchDodge
 	{
 		this.game = game;
 		#if TOUCH_CONTROLS_ALLOWED
+		// Con el layout extra el botón ya es visible: no hace falta la franja.
+		if (usesExtraButtons())
+			return;
 		zone = new FlxSprite(0, FlxG.height - ZONE_HEIGHT).makeGraphic(FlxG.width, ZONE_HEIGHT, 0xFFFFFFFF);
 		zone.cameras = [game.camHUD];
 		zone.alpha = 0.07;
@@ -50,7 +54,20 @@ class KBTouchDodge
 		var held:Bool = false;
 
 		#if TOUCH_CONTROLS_ALLOWED
-		for (touch in FlxG.touches.list)
+		if (usesExtraButtons())
+		{
+			var buttons = [game.hitbox.buttonExtra];
+			if (ClientPrefs.data.extraHints == "DOUBLE")
+				buttons.push(game.hitbox.buttonExtra2);
+			for (button in buttons)
+			{
+				if (button.justPressed)
+					tapped = true;
+				if (button.pressed)
+					held = true;
+			}
+		}
+		else for (touch in FlxG.touches.list)
 		{
 			if (!validTouch(touch))
 				continue;
@@ -84,6 +101,12 @@ class KBTouchDodge
 	}
 
 	#if TOUCH_CONTROLS_ALLOWED
+	function usesExtraButtons():Bool
+	{
+		var mode:String = ClientPrefs.data.extraHints;
+		return game.hitbox != null && (mode == "SINGLE" || mode == "DOUBLE");
+	}
+
 	function validTouch(touch:flixel.input.touch.FlxTouch):Bool
 	{
 		// El botón de pausa no cuenta como esquive.

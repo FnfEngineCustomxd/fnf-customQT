@@ -419,12 +419,34 @@ class AlphaCharacter extends FlxSprite
 			|| (ascii >= 248 && ascii <= 255);
 	}
 
+	// Cache por pantalla: evita buscar y leer el atlas en disco por cada letra
+	static var atlasCache:Map<String, flixel.graphics.frames.FlxAtlasFrames> = [];
+	static var atlasState:flixel.FlxState;
+
+	static function getFrames(name:String):flixel.graphics.frames.FlxAtlasFrames
+	{
+		if (atlasState != FlxG.state)
+		{
+			atlasState = FlxG.state;
+			atlasCache.clear();
+		}
+		var key:String = name #if MODS_ALLOWED + '|' + backend.Mods.currentModDirectory #end + '|' + ClientPrefs.data.language;
+		var atlas = atlasCache.get(key);
+		// parent o bitmap en null = la memoria se limpió y hay que volver a cargar
+		if (atlas == null || atlas.parent == null || atlas.parent.bitmap == null)
+		{
+			atlas = Paths.getSparrowAtlas(name);
+			atlasCache.set(key, atlas);
+		}
+		return atlas;
+	}
+
 	private function set_image(name:String)
 	{
 		if(frames == null) //first setup
 		{
 			image = name;
-			frames = Paths.getSparrowAtlas(name);
+			frames = getFrames(name);
 			return name;
 		}
 
@@ -434,7 +456,7 @@ class AlphaCharacter extends FlxSprite
 			lastAnim = animation.name;
 		}
 		image = name;
-		frames = Paths.getSparrowAtlas(name);
+		frames = getFrames(name);
 		this.scale.x = parent.scaleX;
 		this.scale.y = parent.scaleY;
 		alignOffset = 0;
