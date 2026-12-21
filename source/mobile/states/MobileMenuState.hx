@@ -31,6 +31,13 @@ class MobileMenuState extends FlxBasic {
         super();
         this.host = host;
         host.add(this);
+
+		if (ClientPrefs.data.psychMainMenu)
+		{
+			active = false;
+			new mikolka.vslice.ui.mainmenu.PsychMenuState(host);
+			return;
+		}
 		
         grid = new GridButtons((MobileScaleMode.gameCutoutSize.x/4)+30, 20, 2,Math.floor((MobileScaleMode.gameCutoutSize.x/4)+750));
 		host.add(grid);

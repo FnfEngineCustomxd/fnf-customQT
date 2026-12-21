@@ -43,6 +43,13 @@ class DesktopMenuState extends FlxBasic
         this.host = host;
         host.add(this);
 
+		if (ClientPrefs.data.psychMainMenu)
+		{
+			active = false;
+			new PsychMenuState(host);
+			return;
+		}
+
 		var yScroll:Float = Math.max(0.25 - (0.05 * (optionShit.length - 4)), 0.1);
 		host.bg.scrollFactor.set(0, yScroll);
 		host.bg.updateHitbox();

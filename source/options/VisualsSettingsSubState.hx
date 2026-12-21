@@ -206,6 +206,12 @@ class VisualsSettingsSubState extends BaseOptionsMenu
 			BOOL);
 		addOption(option);
 
+		var option:Option = new Option('Psych Main Menu',
+			"If checked, uses the Psych Engine 1.0.4 main menu layout.\nApplies the next time you enter the main menu.",
+			'psychMainMenu',
+			BOOL);
+		addOption(option);
+
 		var option:Option = new Option('Menu Snow',
 			"If checked, white dots float around in the menus.",
 			'menuSnow',

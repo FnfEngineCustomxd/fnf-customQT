@@ -13,6 +13,7 @@ import objects.HealthIcon;
 import objects.MusicPlayerPsych;
 import options.GameplayChangersSubstate;
 import substates.ResetScoreSubState;
+import substates.KBLimitMenuSubState;
 import mobile.input.TouchScrollHandler;
 import flixel.math.FlxMath;
 import flixel.util.FlxDestroyUtil;
@@ -216,7 +217,7 @@ class FreeplayStatePsych extends MusicBeatState
 		changeSelection();
 		updateTexts();
 
-		addTouchPad('LEFT_FULL', 'A_B_C_X_Y_Z');
+		addTouchPad('LEFT_FULL', 'A_B_C_X_Y_F');
 		addTouchPadCamera();
 		if (touchPad != null)
 			touchPad.updateTrackedButtons();
@@ -230,11 +231,17 @@ class FreeplayStatePsych extends MusicBeatState
 
 	override function closeSubState()
 	{
+		if (leaving)
+		{
+			super.closeSubState();
+			return;
+		}
+
 		changeSelection(0, false);
 		persistentUpdate = true;
 		super.closeSubState();
 		removeTouchPad();
-		addTouchPad('LEFT_FULL', 'A_B_C_X_Y_Z');
+		addTouchPad('LEFT_FULL', 'A_B_C_X_Y_F');
 		addTouchPadCamera();
 		if (touchPad != null)
 			touchPad.updateTrackedButtons();
@@ -267,9 +274,13 @@ class FreeplayStatePsych extends MusicBeatState
 	var holdTime:Float = 0;
 
 	var stopMusicPlay:Bool = false;
+	var leaving:Bool = false; // ya se eligió canción: ignorar más entradas
 
 	override function update(elapsed:Float)
 	{
+		if (leaving)
+			return;
+
 		#if (MODS_ALLOWED && sys && !mobile)
 		if (modImportOverlay != null)
 		{
@@ -297,7 +308,7 @@ class FreeplayStatePsych extends MusicBeatState
 
 
 		var shiftMult:Int = 1;
-		if ((FlxG.keys.pressed.SHIFT || touchPad.buttonZ.justPressed) && !player.playingMusic)
+		if ((FlxG.keys.pressed.SHIFT || touchPad.buttonF.pressed) && !player.playingMusic)
 			shiftMult = 3;
 
 		if (!player.playingMusic)
@@ -501,15 +512,22 @@ class FreeplayStatePsych extends MusicBeatState
 				CacheSystem.clearStoredMemory();
 				CacheSystem.clearUnusedMemory();
 			}
-			LoadingState.prepareToSong();
-			LoadingState.loadAndSwitchState(new PlayState());
-			#if !SHOW_LOADING_SCREEN FlxG.sound.music.stop(); #end
-			stopMusicPlay = true;
+			leaving = true;
+			KBLimitMenuSubState.openIfNeeded(this, songLowercase, poop, function()
+			{
+				LoadingState.prepareToSong();
+				LoadingState.loadAndSwitchState(new PlayState());
+				#if !SHOW_LOADING_SCREEN FlxG.sound.music.stop(); #end
+				stopMusicPlay = true;
 
-			destroyFreeplayVocals();
-			#if (MODS_ALLOWED && DISCORD_ALLOWED)
-			DiscordClient.loadModRPC();
-			#end
+				destroyFreeplayVocals();
+				#if (MODS_ALLOWED && DISCORD_ALLOWED)
+				DiscordClient.loadModRPC();
+				#end
+			}, function()
+			{
+				leaving = false; // closeSubState restaura el Freeplay
+			});
 		}
 		else if ((controls.RESET || touchPad.buttonY.justPressed) && !player.playingMusic)
 		{

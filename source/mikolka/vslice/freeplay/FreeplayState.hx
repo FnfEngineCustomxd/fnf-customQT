@@ -2172,6 +2172,33 @@ class FreeplayState extends MusicBeatSubstate
 	 */
 	function capsuleOnConfirmDefault(cap:SongMenuItem, ?targetInstId:String):Void
 	{
+		var data = cap.songData;
+		if (data == null)
+		{
+			startSelectedSong(cap, targetInstId);
+			return;
+		}
+
+		busy = true;
+		letterSort.inputEnabled = false;
+
+		Mods.currentModDirectory = data.folder;
+		var diffId:Int = data.loadAndGetDiffId();
+		var folder:String = backend.Paths.formatToSongPath(data.getNativeSongId());
+		var chart:String = backend.Highscore.formatSong(folder, diffId == -1 ? 0 : diffId);
+
+		substates.KBLimitMenuSubState.openIfNeeded(this, folder, chart, function()
+		{
+			startSelectedSong(cap, targetInstId);
+		}, function()
+		{
+			letterSort.inputEnabled = true;
+			cleanupCapsuleOptionsMenu(); // también pone busy = false
+		});
+	}
+
+	function startSelectedSong(cap:SongMenuItem, ?targetInstId:String):Void
+	{
 		busy = true;
 		letterSort.inputEnabled = false;
 

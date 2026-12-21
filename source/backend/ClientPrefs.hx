@@ -53,6 +53,7 @@ import states.InitState;
 	public var vsliceMobileControls:Bool = false;
 	public var vsliceFreeplayColors:Bool = true;
 	public var oldFreeplay:Bool = false;
+	public var psychMainMenu:Bool = false;
 	public var kbDodge:Bool = true;
 	public var kbDodge2:Bool = false;
 	public var kbHitLimit:Int = 8; // última opción elegida en el menú "Sawblade Hits Limit"

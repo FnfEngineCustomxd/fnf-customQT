@@ -5,16 +5,11 @@ import flixel.text.FlxText;
 import flixel.util.FlxColor;
 import flixel.util.FlxTimer;
 import flixel.math.FlxPoint;
+import backend.Song;
 
 /**
- * Menú "Sawblade Hits Limit" (portado de MenuCantidad.lua).
- *
- * PlayState lo abre justo antes de la cuenta regresiva cuando hay un KB Dodge activo
- * (KBDodge o KBDodge2) y, al confirmar, aplica el límite elegido a ese esquive y arranca la cuenta.
- *
- * Opciones: 8 golpes | 4 golpes | 0 (instakill). Se recuerda la última elección (ClientPrefs.data.kbHitLimit).
- * Controles: izquierda/derecha (o A/D) para elegir, ENTER/SPACE para confirmar,
- * o tocar las flechas verdes y luego tocar la sierra seleccionada.
+ * Menú "Sawblade Hits Limit". Se abre desde Freeplay, antes de cargar la canción.
+ * La elección queda en ClientPrefs.data.kbHitLimit y PlayState la lee al crear el esquive.
  */
 class KBLimitMenuSubState extends MusicBeatSubstate
 {
@@ -25,20 +20,70 @@ class KBLimitMenuSubState extends MusicBeatSubstate
 	static inline var ARROW_SIZE:Int = 60;
 	static inline var ARROW_Y_OFF:Float = 48;
 
-	var onChoose:Int->Void;
+	var onChoose:Void->Void;
+	var onBack:Void->Void;
+	var backButton:FlxSprite;
 	var index:Int = 0;
 	var menuTime:Float = 0;
 	var confirmed:Bool = false;
+	var mouseWasVisible:Bool = false;
 
 	var saws:Array<FlxSprite> = [];
 	var nums:Array<FlxText> = [];
 	var arrowL:FlxText;
 	var arrowR:FlxText;
 
-	public function new(onChoose:Int->Void)
+	/** Abre el menú si la canción usa sierras; si no, continúa directo. */
+	public static function openIfNeeded(parent:flixel.FlxState, songFolder:String, chartName:String, onDone:Void->Void, onCancel:Void->Void):Void
+	{
+		if ((ClientPrefs.data.kbDodge || ClientPrefs.data.kbDodge2) && songHasKB(songFolder, chartName))
+		{
+			var wasUpdating:Bool = parent.persistentUpdate;
+			parent.persistentUpdate = false;
+			parent.openSubState(new KBLimitMenuSubState(onDone, function()
+			{
+				parent.persistentUpdate = wasUpdating;
+				onCancel();
+			}));
+		}
+		else
+			onDone();
+	}
+
+	static function songHasKB(songFolder:String, chartName:String):Bool
+	{
+		var charts = [];
+		for (file in [chartName, 'events', 'saws-events', 'cam-events'])
+		{
+			try
+			{
+				charts.push(Song.getChart(file, songFolder));
+			}
+			catch (e:Dynamic)
+			{
+			}
+		}
+
+		for (chart in charts)
+		{
+			if (chart == null || chart.events == null)
+				continue;
+			for (event in chart.events)
+			{
+				var list:Array<Dynamic> = event[1];
+				for (data in list)
+					if (StringTools.startsWith(Std.string(data[0]), 'KB_'))
+						return true;
+			}
+		}
+		return false;
+	}
+
+	public function new(onChoose:Void->Void, onBack:Void->Void)
 	{
 		super();
 		this.onChoose = onChoose;
+		this.onBack = onBack;
 	}
 
 	function colX(i:Int):Float
@@ -59,6 +104,9 @@ class KBLimitMenuSubState extends MusicBeatSubstate
 	{
 		super.create();
 
+		mouseWasVisible = FlxG.mouse.visible;
+		FlxG.mouse.visible = true;
+
 		var w:Float = FlxG.width;
 		var h:Float = FlxG.height;
 
@@ -73,6 +121,12 @@ class KBLimitMenuSubState extends MusicBeatSubstate
 		bg.alpha = 0.8;
 		bg.scrollFactor.set();
 		add(bg);
+
+		// Botón para volver (arriba a la izquierda)
+		backButton = new FlxSprite(20, 20).makeGraphic(170, 60, 0xFFB02020);
+		backButton.scrollFactor.set();
+		add(backButton);
+		add(makeText(20, 34, 170, '< BACK', 28));
 
 		add(makeText(0, h / 2 - 210, w, 'Sawblade Hits Limit:', 44));
 		add(makeText(0, h / 2 + 190, w, '< >  /  tap arrows: choose     ENTER  /  tap saw: confirm', 22));
@@ -89,6 +143,9 @@ class KBLimitMenuSubState extends MusicBeatSubstate
 				saw.loadGraphic(g);
 			else
 				saw.makeGraphic(120, 120, FlxColor.GRAY);
+			// Tamaño fijo, para que un PNG grande no tape los textos
+			saw.setGraphicSize(180, 180);
+			saw.updateHitbox();
 			saw.antialiasing = ClientPrefs.data.antialiasing;
 			saw.scrollFactor.set();
 			saw.x = cx - saw.width / 2;
@@ -152,9 +209,25 @@ class KBLimitMenuSubState extends MusicBeatSubstate
 		FlxG.sound.play(Paths.sound('confirmMenu'));
 		close();
 
-		// Un instante después, para no arrancar la cuenta regresiva dentro del update del substate.
-		var cb:Int->Void = onChoose;
-		new FlxTimer().start(0.1, function(_) cb(n));
+		// No se llama close(): el cambio de estado se encarga de cerrar el menú
+		onChoose();
+	}
+
+	function goBack():Void
+	{
+		if (confirmed)
+			return;
+		confirmed = true;
+
+		FlxG.sound.play(Paths.sound('cancelMenu'));
+		close();
+		onBack();
+	}
+
+	override function destroy()
+	{
+		FlxG.mouse.visible = mouseWasVisible;
+		super.destroy();
 	}
 
 	override function update(elapsed:Float)
@@ -168,7 +241,9 @@ class KBLimitMenuSubState extends MusicBeatSubstate
 		if (menuTime <= 0.3)
 			return;
 
-		if (controls.UI_LEFT_P)
+		if (controls.BACK)
+			goBack();
+		else if (controls.UI_LEFT_P)
 			move(-1);
 		else if (controls.UI_RIGHT_P)
 			move(1);
@@ -205,8 +280,13 @@ class KBLimitMenuSubState extends MusicBeatSubstate
 		var my:Float = p.y;
 		p.put();
 
-		var w:Float = FlxG.width;
 		var h:Float = FlxG.height;
+
+		if (mx >= backButton.x && mx <= backButton.x + backButton.width && my >= backButton.y && my <= backButton.y + backButton.height)
+		{
+			goBack();
+			return;
+		}
 
 		// Flechas verdes: cambian la opción (zona de toque generosa)
 		var arrowCY:Float = h / 2 + ARROW_Y_OFF + ARROW_SIZE * 0.6;
@@ -224,16 +304,18 @@ class KBLimitMenuSubState extends MusicBeatSubstate
 			}
 		}
 
-		// Tocar la sierra ya seleccionada confirma (tocar otra no hace nada)
-		if (my > h / 2 - 160 && my < h / 2 + 170)
+		// Tocar una sierra o su número la selecciona; tocarla otra vez confirma
+		for (i in 0...3)
 		{
-			var col:Int = 0;
-			if (mx > w * (0.5 + COL_SPACING / 2))
-				col = 2;
-			else if (mx > w * (0.5 - COL_SPACING / 2))
-				col = 1;
-			if (col == index)
-				confirm();
+			var saw:FlxSprite = saws[i];
+			if (mx >= saw.x && mx <= saw.x + saw.width && my >= saw.y && my <= nums[i].y + nums[i].height)
+			{
+				if (i == index)
+					confirm();
+				else
+					move(i - index);
+				return;
+			}
 		}
 	}
 }

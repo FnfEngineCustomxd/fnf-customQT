@@ -28,7 +28,6 @@ import mikolka.vslice.results.ResultState;
 import states.editors.ChartingState;
 import states.editors.CharacterEditorState;
 import substates.PauseSubState;
-import substates.KBLimitMenuSubState;
 import substates.GameOverSubstate;
 #if !flash
 import flixel.addons.display.FlxRuntimeShader;
@@ -198,8 +197,6 @@ class PlayState extends MusicBeatState
 	public var instakillOnMiss:Bool = false;
 	public var kbDodge:KBDodge = null;
 	public var kbDodge2:KBDodge2 = null;
-	var kbLimitMenuDone:Bool = false;
-	var kbLimitMenuOpen:Bool = false;
 	public var cpuControlled:Bool = false;
 	public var practiceMode:Bool = false;
 	public var pressMissDamage:Float = 0.05;
@@ -686,10 +683,19 @@ class PlayState extends MusicBeatState
 		if (KBDodge.chartHasKBEvents())
 		{
 			if (ClientPrefs.data.kbDodge)
+			{
 				kbDodge = new KBDodge(this);
+				kbDodge.setHitLimit(ClientPrefs.data.kbHitLimit);
+			}
 			else if (ClientPrefs.data.kbDodge2)
+			{
 				kbDodge2 = new KBDodge2(this);
+				kbDodge2.setHitLimit(ClientPrefs.data.kbHitLimit);
+			}
 		}
+
+		customRating = new objects.CustomRating(this);
+		add(customRating);
 
 		callOnScripts('onCreatePost');
 
@@ -1106,26 +1112,6 @@ class PlayState extends MusicBeatState
 		if (startedCountdown)
 		{
 			callOnScripts('onStartCountdown');
-			return false;
-		}
-
-		// Menú "Sawblade Hits Limit": sale una vez, antes de la cuenta regresiva, si hay un KB Dodge activo.
-		if (kbLimitMenuOpen)
-			return false;
-		// (startCountdown puede llamarse antes de crear los esquives, por eso se mira la opción y el chart, no las instancias)
-		if (!kbLimitMenuDone && KBDodge.chartHasKBEvents() && (ClientPrefs.data.kbDodge || ClientPrefs.data.kbDodge2))
-		{
-			kbLimitMenuOpen = true;
-			openSubState(new KBLimitMenuSubState(function(limit:Int)
-			{
-				kbLimitMenuOpen = false;
-				kbLimitMenuDone = true;
-				if (kbDodge != null)
-					kbDodge.setHitLimit(limit);
-				if (kbDodge2 != null)
-					kbDodge2.setHitLimit(limit);
-				startCountdown();
-			}));
 			return false;
 		}
 
@@ -1556,6 +1542,22 @@ class PlayState extends MusicBeatState
 		{
 		}
 
+		// Eventos externos (antes events.lua)
+		for (file in ['saws-events', 'cam-events'])
+		{
+			try
+			{
+				var extraChart:SwagSong = Song.getChart(file, songName);
+				if (extraChart != null)
+					for (event in extraChart.events)
+						for (i in 0...event[1].length)
+							makeEvent(event, i);
+			}
+			catch (e:Dynamic)
+			{
+			}
+		}
+
 		var oldNote:Note = null;
 		var sectionsData:Array<SwagSection> = PlayState.SONG.notes;
 		var ghostNotesCaught:Int = 0;
@@ -1964,9 +1966,8 @@ override public function update(elapsed:Float)
 	if (!inCutscene && !paused && !freezeCamera)
 	{
 		FlxG.camera.followLerp = 0.04 * cameraSpeed * playbackRate;
-		var idleAnim:Bool = (boyfriend.getAnimationName().startsWith('idle')
-			|| boyfriend.getAnimationName().startsWith('danceLeft')
-			|| boyfriend.getAnimationName().startsWith('danceRight'));
+		var bfAnim:String = boyfriend.getAnimationName();
+		var idleAnim:Bool = (bfAnim.startsWith('idle') || bfAnim.startsWith('danceLeft') || bfAnim.startsWith('danceRight'));
 		if (!startingSong && !endingSong && idleAnim)
 		{
 			boyfriendIdleTime += elapsed;
@@ -2052,8 +2053,11 @@ override public function update(elapsed:Float)
 		if (secondsTotal < 0)
 			secondsTotal = 0;
 
-		if (ClientPrefs.data.timeBarType != 'Song Name')
+		if (ClientPrefs.data.timeBarType != 'Song Name' && secondsTotal != lastTimeShown)
+		{
+			lastTimeShown = secondsTotal;
 			timeTxt.text = FlxStringUtil.formatTime(secondsTotal, false);
+		}
 	}
 
 	if (camZooming)
@@ -3152,6 +3156,9 @@ public var showRating:Bool = true;
 
 // Stores Ratings and Combo Sprites in a group
 public var comboGroup:FlxSpriteGroup;
+// Ratings personalizados (objects/CustomRating.hx)
+var customRating:objects.CustomRating;
+var lastTimeShown:Int = -1;
 // Stores HUD Objects in a Group
 public var uiGroup:FlxSpriteGroup;
 // Stores Note Objects in a Group
@@ -3236,7 +3243,8 @@ private function popUpScore(note:Note = null):Void
 		antialias = !isPixelStage;
 	}
 
-	if (ClientPrefs.data.popUpRating)
+	// Si los tres están ocultos (CustomRating), no crea sprites ni tweens en cada nota
+	if (ClientPrefs.data.popUpRating && (showRating || showCombo || showComboNum))
 	{
 		rating.loadGraphic(Paths.image(uiPrefix + daRating.image + uiPostfix));
 		rating.screenCenter();
@@ -3715,6 +3723,7 @@ function noteMissCommon(direction:Int, note:Note = null)
 		}
 	}
 	vocals.volume = 0;
+	customRating.miss();
 }
 
 function opponentNoteHit(note:Note):Void
@@ -3868,6 +3877,7 @@ public function goodNoteHit(note:Note):Void
 			if (combo > 9999)
 				combo = 9999;
 			popUpScore(note);
+			customRating.hit(note.rating, note.strumTime);
 		}
 		else if (!guitarHeroSustains)
 		{ // ? Legacy scoring for sustains
