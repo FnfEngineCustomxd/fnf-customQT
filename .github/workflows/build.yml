@@ -63,6 +63,17 @@ jobs:
           haxelib run lime config JAVA_HOME $JAVA_HOME_17_X64
           haxelib run lime config ANDROID_SETUP true
 
+      - name: Quitar Crashlytics de las plantillas Gradle
+        run: |
+          FILES=$(grep -rIl "firebaseCrashlytics" . --exclude-dir=.git --exclude-dir=export 2>/dev/null || true)
+          echo "Archivos encontrados:"
+          echo "$FILES"
+          for f in $FILES; do
+            sed -i '/firebaseCrashlytics[[:space:]]*{/,/^[[:space:]]*}/d' "$f"
+          done
+          echo "Restantes:"
+          grep -rIn "firebaseCrashlytics" . --exclude-dir=.git --exclude-dir=export || echo "ninguno"
+
       - name: Compile
         run: haxelib run lime build ${{ inputs.buildArgs }}
 
