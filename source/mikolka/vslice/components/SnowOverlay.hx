@@ -30,7 +30,7 @@ private class Flake
 class SnowOverlay extends Sprite
 {
 	/** true = las bolitas suben desde abajo, false = caen desde arriba */
-	static inline var RISE:Bool = true;
+	static inline var RISE:Bool = false;
 
 	static inline var COUNT:Int = #if mobile 60 #else 100 #end;
 
@@ -91,6 +91,10 @@ class SnowOverlay extends Sprite
 			visible = show;
 		if (!show)
 			return;
+
+		// FlxG.game no escala a sus hijos: hay que aplicar la escala de la ventana
+		scaleX = FlxG.scaleMode.scale.x;
+		scaleY = FlxG.scaleMode.scale.y;
 
 		var w:Float = FlxG.width;
 		var h:Float = FlxG.height;

@@ -3,6 +3,7 @@ package states;
 import backend.WeekData;
 import backend.Highscore;
 import backend.Song;
+import backend.StageData;
 import backend.SongChecker;
 import backend.SongChecker.SongCheckReport;
 import backend.SongChecker.SongCheckSeverity;
@@ -46,6 +47,8 @@ class FreeplayStatePsych extends MusicBeatState
 	var diffText:FlxText;
 	var lerpScore:Int = 0;
 	var lerpRating:Float = 0;
+	var shownScore:Int = -1;
+	var shownRating:Float = -1;
 	var intendedScore:Int = 0;
 	var intendedRating:Float = 0;
 
@@ -321,9 +324,15 @@ class FreeplayStatePsych extends MusicBeatState
 			}
 			#end
 
-			scoreText.text = Language.getPhrase('freeplay.score.personal_best', 'PERSONAL BEST: {1} ({2})',
-				[lerpScore, AccuracyTools.format(lerpRating)]);
-			positionHighscore();
+			// Solo reconstruir el texto cuando cambian los números
+			if (lerpScore != shownScore || lerpRating != shownRating)
+			{
+				shownScore = lerpScore;
+				shownRating = lerpRating;
+				scoreText.text = Language.getPhrase('freeplay.score.personal_best', 'PERSONAL BEST: {1} ({2})',
+					[lerpScore, AccuracyTools.format(lerpRating)]);
+				positionHighscore();
+			}
 
 			if (songs.length > 1)
 			{
@@ -505,18 +514,22 @@ class FreeplayStatePsych extends MusicBeatState
 			PlayState.isStoryMode = false;
 			PlayState.storyDifficulty = curDifficulty;
 			trace('CURRENT WEEK: ' + WeekData.getWeekFileName());
-			@:privateAccess
-			if (PlayState._lastLoadedModDirectory != Mods.currentModDirectory)
-			{
-				trace('CHANGED MOD DIRECTORY, RELOADING STUFF');
-				CacheSystem.clearStoredMemory();
-				CacheSystem.clearUnusedMemory();
-			}
 			leaving = true;
 			KBLimitMenuSubState.openIfNeeded(this, songLowercase, poop, function()
 			{
-				LoadingState.prepareToSong();
-				LoadingState.loadAndSwitchState(new PlayState());
+				// Misma secuencia de carga que el Freeplay V-Slice (FreeplayHelpers)
+				PlayState.altInstrumentals = null;
+				var directory = StageData.forceNextDirectory;
+				LoadingState.loadNextDirectory();
+				StageData.forceNextDirectory = directory;
+				// Sin STRICT_LOADING_SCREEN, LoadingState ya llama a prepareToSong();
+				// llamarlo también aquí lanza dos precargas a la vez.
+				#if STRICT_LOADING_SCREEN
+				if (!backend.ClientPrefs.strictLoading())
+					LoadingState.prepareToSong();
+				#end
+				#if !SHOW_LOADING_SCREEN FlxG.sound.music.stop(); #end
+				LoadingState.loadAndSwitchState(new PlayState(), true);
 				#if !SHOW_LOADING_SCREEN FlxG.sound.music.stop(); #end
 				stopMusicPlay = true;
 
@@ -710,7 +723,7 @@ class FreeplayStatePsych extends MusicBeatState
 			grpSongs.members[i].visible = grpSongs.members[i].active = false;
 			iconArray[i].visible = iconArray[i].active = false;
 		}
-		_lastVisibles = [];
+		_lastVisibles.resize(0); // reutiliza el array en vez de crear uno por frame
 
 		var min:Int = Math.round(Math.max(0, Math.min(songs.length, lerpSelected - _drawDistance)));
 		var max:Int = Math.round(Math.max(0, Math.min(songs.length, lerpSelected + _drawDistance)));

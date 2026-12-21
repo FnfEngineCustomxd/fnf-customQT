@@ -50,22 +50,32 @@ class KBLimitMenuSubState extends MusicBeatSubstate
 			onDone();
 	}
 
+	static var kbCache:Map<String, Bool> = [];
+
 	static function songHasKB(songFolder:String, chartName:String):Bool
 	{
-		var charts = [];
+		var key:String = '${Mods.currentModDirectory}/$songFolder/$chartName';
+		var found:Null<Bool> = kbCache.get(key);
+		if (found == null)
+		{
+			found = scanForKB(songFolder, chartName);
+			kbCache.set(key, found);
+		}
+		return found;
+	}
+
+	static function scanForKB(songFolder:String, chartName:String):Bool
+	{
 		for (file in [chartName, 'events', 'saws-events', 'cam-events'])
 		{
+			var chart = null;
 			try
 			{
-				charts.push(Song.getChart(file, songFolder));
+				chart = Song.getChart(file, songFolder);
 			}
 			catch (e:Dynamic)
 			{
 			}
-		}
-
-		for (chart in charts)
-		{
 			if (chart == null || chart.events == null)
 				continue;
 			for (event in chart.events)

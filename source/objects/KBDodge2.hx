@@ -52,6 +52,7 @@ class KBDodge2 extends FlxBasic
 	public var dodgeCooldown:Float = 0.102;
 
 	var game:PlayState;
+	var input:KBTouchDodge;
 
 	// Golpes recibidos hasta ahora.
 	var hits:Int = 0;
@@ -135,6 +136,7 @@ class KBDodge2 extends FlxBasic
 		}
 		alert.cameras = [game.camHUD];
 		alert.alpha = 0.001;
+		alert.visible = false;
 
 		// --- Alerta quíntuple ---
 		alert5 = new FlxSprite(407, 75);
@@ -147,6 +149,7 @@ class KBDodge2 extends FlxBasic
 		}
 		alert5.cameras = [game.camHUD];
 		alert5.alpha = 0.001;
+		alert5.visible = false;
 
 		// --- Alerta séxtuple ---
 		alert6 = new FlxSprite(405, 87);
@@ -159,6 +162,7 @@ class KBDodge2 extends FlxBasic
 		}
 		alert6.cameras = [game.camHUD];
 		alert6.alpha = 0.001;
+		alert6.visible = false;
 
 		// --- Sierra ---
 		saw = new FlxSprite(-860, 630);
@@ -171,6 +175,7 @@ class KBDodge2 extends FlxBasic
 			saw.animation.addByPrefix('prepare', 'kb_attack_animation_prepare', 24, false);
 		}
 		saw.alpha = 0.001;
+		saw.visible = false;
 
 		// --- Viñeta (solo con luces intermitentes activadas) ---
 		if (ClientPrefs.data.flashing)
@@ -198,6 +203,7 @@ class KBDodge2 extends FlxBasic
 			layer.updateHitbox();
 			layer.cameras = [game.camOther];
 			layer.alpha = 0.001;
+			layer.visible = false; // capa a pantalla completa: solo tras un golpe
 			layer.animation.play('idle', true);
 		}
 
@@ -222,6 +228,7 @@ class KBDodge2 extends FlxBasic
 			Paths.sound(snd);
 		Paths.sound('bonk');
 
+		input = new KBTouchDodge(game);
 		game.add(this);
 		game.add(alert);
 		game.add(alert5);
@@ -245,7 +252,7 @@ class KBDodge2 extends FlxBasic
 		if (game.endingSong)
 			dodgeEnabled = false;
 
-		if (dodgeEnabled && !dodging && !game.cpuControlled && !game.isDead && FlxG.keys.justPressed.SPACE)
+		if (input.update(elapsed, dodgeEnabled, canDodge && !dodging))
 			bfDodge();
 
 		if (autoPrepareBeats.length > 0)
@@ -557,6 +564,7 @@ class KBDodge2 extends FlxBasic
 
 		if (target.frames != null)
 		{
+			target.visible = true;
 			target.alpha = (anim == 'alert-CARELESS') ? 0.25 : 1;
 			target.animation.play(anim, true);
 		}
@@ -602,6 +610,7 @@ class KBDodge2 extends FlxBasic
 		sawState = anim;
 		captureSawAnchor();
 		updateSawPosition();
+		saw.visible = true;
 		saw.alpha = 1;
 		saw.animation.play(anim, true);
 	}
@@ -626,6 +635,13 @@ class KBDodge2 extends FlxBasic
 	{
 		if (dodging || game.cpuControlled || game.isDead)
 			return;
+
+		if (input.consumeBuffer())
+		{
+			canDodge = true;
+			bfDodge();
+			return;
+		}
 
 		if (hurtTimer != null)
 			hurtTimer.cancel();
@@ -668,6 +684,7 @@ class KBDodge2 extends FlxBasic
 	{
 		if (layer == null)
 			return;
+		layer.visible = true;
 		// 0 = game over | golpe mortal = 0.9 | el resto sube de forma proporcional (con límite 4: 0.25 / 0.5 / 0.75)
 		if (count <= 0)
 			layer.alpha = 0.15;

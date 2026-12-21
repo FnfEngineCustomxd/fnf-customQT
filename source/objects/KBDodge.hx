@@ -35,6 +35,7 @@ class KBDodge extends FlxBasic
 	public var sawGameOver:Bool = false;
 
 	var game:PlayState;
+	var input:KBTouchDodge;
 
 	var hpStep:Float = HP_STEP;
 	var hitDamage:Float = HIT_DAMAGE;
@@ -113,6 +114,7 @@ class KBDodge extends FlxBasic
 		}
 		alert.cameras = [game.camHUD];
 		alert.alpha = 0.001;
+		alert.visible = false; // no se dibuja hasta usarse
 
 		// --- Sierra ---
 		saw = new FlxSprite(-860, 630);
@@ -125,6 +127,7 @@ class KBDodge extends FlxBasic
 			saw.animation.addByPrefix('prepare', 'kb_attack_animation_prepare', 24, false);
 		}
 		saw.alpha = 0.001;
+		saw.visible = false;
 
 		// --- Viñeta (solo con luces intermitentes activadas) ---
 		if (ClientPrefs.data.flashing)
@@ -144,6 +147,7 @@ class KBDodge extends FlxBasic
 			Paths.sound(snd);
 		Paths.sound('bonk');
 
+		input = new KBTouchDodge(game);
 		game.add(this);
 		game.add(alert);
 		game.add(saw);
@@ -189,7 +193,7 @@ class KBDodge extends FlxBasic
 	{
 		super.update(elapsed);
 
-		if (!game.isDead && FlxG.keys.justPressed.SPACE && !dodging)
+		if (input.update(elapsed, true, !dodging))
 			bfDodge();
 
 		if (vignette != null && vignette.alpha > 0)
@@ -313,6 +317,7 @@ class KBDodge extends FlxBasic
 
 		if (alert.frames != null)
 		{
+			alert.visible = true;
 			alert.alpha = 1;
 			alert.offset.set(ox, oy);
 			alert.animation.play(anim, true);
@@ -329,6 +334,7 @@ class KBDodge extends FlxBasic
 	{
 		if (saw.frames == null)
 			return;
+		saw.visible = true;
 		saw.alpha = 1;
 		saw.offset.set(anim == 'fire' ? 1600 : (anim == 'prepare' ? -333 : 0), 0);
 		saw.animation.play(anim, true);
@@ -359,6 +365,12 @@ class KBDodge extends FlxBasic
 	{
 		if (dodging || game.isDead)
 			return;
+
+		if (input.consumeBuffer())
+		{
+			bfDodge();
+			return;
+		}
 
 		playBFAnim('hurt');
 

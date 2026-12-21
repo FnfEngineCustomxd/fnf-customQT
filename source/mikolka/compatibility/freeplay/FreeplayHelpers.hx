@@ -124,7 +124,7 @@ class FreeplayHelpers
 			// 	Paths.freeGraphicsFromMemory();
 			// }
 			#if STRICT_LOADING_SCREEN
-			if (!backend.ClientPrefs.data.strictLoadingScreen)
+			if (!backend.ClientPrefs.strictLoading())
 				LoadingState.prepareToSong();
 			#end
 

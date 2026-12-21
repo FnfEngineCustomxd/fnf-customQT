@@ -288,7 +288,7 @@ class PlayState extends MusicBeatState
 		// trace('Playback Rate: ' + playbackRate);
 		_lastLoadedModDirectory = Mods.currentModDirectory;
 		#if STRICT_LOADING_SCREEN
-		if (!backend.ClientPrefs.data.strictLoadingScreen)
+		if (!backend.ClientPrefs.strictLoading())
 		{
 			CacheSystem.clearStoredMemory();
 			CacheSystem.clearUnusedMemory();

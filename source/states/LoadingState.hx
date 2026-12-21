@@ -88,7 +88,7 @@ class LoadingState extends MusicBeatState
 	override function create()
 	{
 		#if STRICT_LOADING_SCREEN
-		if (backend.ClientPrefs.data.strictLoadingScreen)
+		if (backend.ClientPrefs.strictLoading())
 		{
 		#end
 			CacheSystem.clearStoredMemory();

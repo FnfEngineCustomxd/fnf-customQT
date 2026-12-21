@@ -126,6 +126,10 @@ import states.InitState;
 }
 
 class ClientPrefs {
+	/** Strict Load queda desactivado mientras se use el Freeplay o el menú de Psych Engine. */
+	public static function strictLoading():Bool
+		return data.strictLoadingScreen && !data.oldFreeplay && !data.psychMainMenu;
+
 	public static var data:SaveVariables = {};
 	public static var defaultData:SaveVariables = {};
 
