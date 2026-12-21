@@ -72,7 +72,7 @@ class KBLimitMenuSubState extends MusicBeatSubstate
 			{
 				var list:Array<Dynamic> = event[1];
 				for (data in list)
-					if (StringTools.startsWith(Std.string(data[0]), 'KB_'))
+					if (Std.string(data[0]).indexOf('KB_') == 0)
 						return true;
 			}
 		}

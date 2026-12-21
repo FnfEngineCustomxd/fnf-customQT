@@ -143,7 +143,9 @@ class CustomRating extends FlxSpriteGroup
 
 	function displayCombo(combo:Int)
 	{
-		var digits:String = StringTools.lpad(Std.string(Std.int(Math.max(combo, 0))), '0', 3);
+		var digits:String = Std.string(Std.int(Math.max(combo, 0)));
+		while (digits.length < 3)
+			digits = '0' + digits;
 		var separation:Float = nuzzus ? NUZZUS_SEPARATION : (PlayState.isPixelStage ? 27 : 30);
 		var scale:Float = nuzzus ? NUZZUS_COMBO_SCALE : (PlayState.isPixelStage ? PIXEL_SCALE * 0.5 : 0.40);
 

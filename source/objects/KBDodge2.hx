@@ -5,7 +5,7 @@ import flixel.FlxSprite;
 import flixel.util.FlxTimer;
 import flixel.graphics.FlxGraphic;
 
-using StringTools;
+
 
 /**
  * Mecánica "KB" versión 2 (alertas + sierra + esquive con SPACE), portada del script KB_Dodge2.lua.
@@ -457,7 +457,7 @@ class KBDodge2 extends FlxBasic
 	/** 1..6 según el valor del evento, 0 si no es válido. */
 	function attackType(v:String):Int
 	{
-		switch (v.trim().toLowerCase())
+		switch (~/^\s+|\s+$/g.replace(v, '').toLowerCase())
 		{
 			case '1' | 'single' | '':
 				return 1;

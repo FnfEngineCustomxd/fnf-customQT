@@ -3,7 +3,7 @@ package shaders;
 import flixel.FlxG;
 import flixel.addons.display.FlxRuntimeShader;
 
-using StringTools;
+
 
 /**
  * Capa de compatibilidad para shaders en tiempo de ejecución.
@@ -98,7 +98,7 @@ class ShaderCompat
 		// BOM (como un caracter o como 3 bytes): ningún shader válido empieza con un caracter no ASCII.
 		while (s.length > 0 && s.charCodeAt(0) > 127)
 			s = s.substr(1);
-		return s.replace('\r\n', '\n').replace('\r', '\n');
+		return s.split('\r\n').join('\n').split('\r').join('\n');
 	}
 
 	static function ensurePrecision(src:String):String
@@ -125,7 +125,7 @@ class ShaderCompat
 
 	static function convertShadertoy(src:String):String
 	{
-		var body:String = src.replace('#pragma header', '');
+		var body:String = src.split('#pragma header').join('');
 		body = ~/^[ \t]*#version[^\n]*\n?/m.replace(body, '');
 		body = ~/\btexture\s*\(\s*iChannel0\s*,/g.replace(body, 'flixel_texture2D(bitmap,');
 		body = ~/\btexture2D\s*\(\s*iChannel0\s*,/g.replace(body, 'flixel_texture2D(bitmap,');

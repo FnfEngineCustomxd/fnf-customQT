@@ -5,7 +5,7 @@ import flixel.FlxSprite;
 import flixel.util.FlxTimer;
 import flixel.graphics.FlxGraphic;
 
-using StringTools;
+
 
 /**
  * Mecánica "KB" (alertas + sierra + esquive con SPACE), portada del script KB_Dodge.lua.
@@ -56,7 +56,7 @@ class KBDodge extends FlxBasic
 		if (PlayState.instance == null || PlayState.instance.eventNotes == null)
 			return false;
 		for (e in PlayState.instance.eventNotes)
-			if (e.event != null && e.event.startsWith('KB_'))
+			if (e.event != null && e.event.indexOf('KB_') == 0)
 				return true;
 		return false;
 	}
