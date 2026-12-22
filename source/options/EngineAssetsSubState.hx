@@ -16,8 +16,8 @@ class EngineAssetsSubState extends BaseOptionsMenu
 		toggle('All Assets', 'Turns every folder below on or off.\nRestart the game after changing this.', groups);
 		for (group in groups)
 		{
-			var name:String = StringTools.replace(StringTools.replace(group, 'shared/', ''), '_', ' ');
-			toggle(StringTools.replace(name, '/', ' - '), 'assets/$group\nUnchecked = hidden. Restart the game after changing this.', [group]);
+			var name:String = group.replace('shared/', '').replace('_', ' ');
+			toggle(name.replace('/', ' - '), 'assets/$group\nUnchecked = hidden. Restart the game after changing this.', [group]);
 		}
 
 		super();

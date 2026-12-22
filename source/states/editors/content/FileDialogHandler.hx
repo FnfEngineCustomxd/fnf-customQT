@@ -223,7 +223,7 @@ class FileReferenceCustom extends FileReference
 			var filters = [];
 			for (type in typeFilter)
 			{
-				filters.push(StringTools.replace(StringTools.replace(type.extension, "*.", "."), ";", ","));
+				filters.push(type.extension.replace("*.", ".").replace(";", ","));
 			}
 			filter = filters.join(",");
 		}
