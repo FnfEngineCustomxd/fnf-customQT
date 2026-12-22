@@ -42,6 +42,18 @@ class GraphicsSettingsSubState extends BaseOptionsMenu
 			BOOL);
 		addOption(option);
 
+		var option:Option = new Option('Fog',
+			'If checked, adds fog to every song.\nRequires Shaders to be enabled.',
+			'fogShader',
+			BOOL);
+		addOption(option);
+
+		var option:Option = new Option('Fog Intensity',
+			'How dense the fog is.',
+			'fogIntensity',
+			PERCENT);
+		addOption(option);
+
 		var option:Option = new Option('GPU Caching', //Name
 			"If checked, allows the GPU to be used for caching textures, decreasing RAM usage.\nDon't turn this on if you have a shitty Graphics Card.", //Description
 			'cacheOnGPU',

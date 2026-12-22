@@ -17,7 +17,8 @@ class StyledFPS extends TextField
 	public function new()
 	{
 		super();
-		x = y = 10;
+		x = 30; // súbelo para moverlo más a la derecha
+		y = 10;
 		selectable = false;
 		mouseEnabled = false;
 		multiline = true;
@@ -41,7 +42,7 @@ class StyledFPS extends TextField
 			applyFormat();
 			if (style == 'Original' && Main.debugDisplay != null)
 				Main.debugDisplay.visible = shown;
-			wait = 50;
+			wait = 250;
 		}
 
 		visible = shown && style != 'Original';
@@ -49,7 +50,7 @@ class StyledFPS extends TextField
 			Main.debugDisplay.visible = false;
 
 		wait += deltaTime;
-		if (!visible || wait < 50)
+		if (!visible || wait < 250)
 			return;
 		wait = 0;
 

@@ -10,14 +10,14 @@ class KBDodgeSettingsSubState extends BaseOptionsMenu
 		rpcTitle = 'KB Dodge Settings Menu';
 
 		var option:Option = new Option('KB Dodge Mechanic',
-			"If checked, songs with KB events get the saw attacks.\nPress SPACE to dodge them. Uncheck to play those songs normally.",
+			"If checked, songs with KB events get the saw attacks.\nPress SPACE or the extra button to dodge them. Uncheck to play those songs normally.",
 			'kbDodge',
 			BOOL);
 		option.onChange = onChangeKBDodge;
 		addOption(option);
 
 		var option:Option = new Option('KB Dodge Mechanic 2',
-			"Alternative version of the KB Dodge (3 chances, glitch overlay, dodge cooldown).\nCan't be enabled together with KB Dodge Mechanic. Press SPACE to dodge.",
+			"Alternative version of the KB Dodge (glitch overlay, dodge events).\nCan't be enabled together with KB Dodge Mechanic. Press SPACE or the extra button to dodge.",
 			'kbDodge2',
 			BOOL);
 		option.onChange = onChangeKBDodge2;

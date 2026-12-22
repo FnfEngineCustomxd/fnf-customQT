@@ -16,21 +16,12 @@ import flixel.graphics.FlxGraphic;
  */
 class KBDodge extends FlxBasic
 {
-	// Medidas originales de la barra de vida (las del Lua).
-	static inline var BAR_WIDTH:Float = 601;
-	static inline var BAR_HEIGHT:Int = 19;
-	// Vida (escala 0..2) que se pierde de forma permanente por cada golpe.
-	// Son los valores para el límite de 4 golpes; el menú "Sawblade Hits Limit" los escala (8 golpes = la mitad).
-	static inline var HP_STEP:Float = 0.51125;
-	static inline var HIT_DAMAGE:Float = 0.265;
-
 	static final ALERT_ANIMS:Array<String> = ['alert', 'alertDOUBLE', 'alertTRIPLE', 'alertQUAD'];
 	static final ALERT_SOUNDS:Array<String> = ['hazard/alert', 'hazard/alertDouble', 'hazard/alertTriple', 'hazard/alertQuadruple'];
 	static final ATTACK_SOUNDS:Array<String> = ['hazard/attack', 'hazard/attack-double', 'hazard/attack-triple', 'hazard/attack-quadruple'];
 
 	public var dodgeDuration:Float = 0.22;
 	public var dodging:Bool = false;
-	public var maxHP:Float = 0;
 	public var instaKill:Bool = false;
 	/** true si el último golpe de sierra fue el que mató a BF (por si lo quieres usar en el Game Over). */
 	public var sawGameOver:Bool = false;
@@ -38,13 +29,20 @@ class KBDodge extends FlxBasic
 	var game:PlayState;
 	var input:KBTouchDodge;
 
-	var hpStep:Float = HP_STEP;
-	var hitDamage:Float = HIT_DAMAGE;
 	/** true si la canción obliga al instakill (el menú no lo puede cambiar). */
 	var forcedInstaKill:Bool = false;
 
-	var healthKB:FlxSprite;
-	var healthKBGraphic:FlxGraphic;
+	var bar:KBHealthBar;
+	var hitLimit:Int = 4;
+
+	public var canDodge:Bool = true;
+	/** Espera tras un esquive que sí paró una sierra. */
+	public var dodgeCooldown:Float = 0.1;
+	/** Espera tras un esquive al aire (castiga el spam). */
+	static inline var MISS_COOLDOWN:Float = 0.3;
+	var blockedSaw:Bool = false;
+	var cooldownTimer:FlxTimer;
+
 	var alert:FlxSprite;
 	var saw:FlxSprite;
 	var vignette:FlxSprite;
@@ -83,23 +81,7 @@ class KBDodge extends FlxBasic
 		instaKill = forcedInstaKill;
 		var aa:Bool = ClientPrefs.data.antialiasing;
 
-		// --- Overlay de la barra de vida ---
-		healthKBGraphic = Paths.image('healthBar-KB');
-		if (healthKBGraphic != null)
-		{
-			healthKB = new FlxSprite();
-			healthKB.antialiasing = aa;
-			healthKB.cameras = [game.camHUD];
-			healthKB.angle = 180;
-			refreshBarOverlay();
-
-			// Justo encima de la barra de vida; si no está en uiGroup, al final del grupo.
-			var idx:Int = game.uiGroup.members.indexOf(game.healthBar);
-			if (idx >= 0)
-				game.uiGroup.insert(idx + 1, healthKB);
-			else
-				game.uiGroup.add(healthKB);
-		}
+		bar = new KBHealthBar(game);
 
 		// --- Alerta ---
 		alert = new FlxSprite(FlxG.width - 700, 205);
@@ -158,21 +140,6 @@ class KBDodge extends FlxBasic
 			game.add(vignette);
 	}
 
-	/** Recorta el overlay según maxHP (equivale al loadGraphic con ancho del Lua). */
-	function refreshBarOverlay():Void
-	{
-		if (healthKB == null)
-			return;
-		// Sin golpes no hay nada que dibujar (y así no se corta la imagen en cientos de frames de 1 px)
-		healthKB.visible = maxHP > 0;
-		if (!healthKB.visible)
-			return;
-		// Se limita al tamaño real de la imagen: un recorte más grande que ella deja el sprite sin frames.
-		var w:Int = Std.int(Math.max(1, Math.min(BAR_WIDTH * (maxHP / 2), healthKBGraphic.width)));
-		var h:Int = Std.int(Math.max(1, Math.min(BAR_HEIGHT, healthKBGraphic.height)));
-		healthKB.loadGraphic(healthKBGraphic, true, w, h);
-	}
-
 	/**
 	 * Límite de golpes elegido en el menú "Sawblade Hits Limit".
 	 * 8 = el doble de golpes que el valor base, 4 = valor base, 0 = instakill.
@@ -185,36 +152,20 @@ class KBDodge extends FlxBasic
 			return;
 		}
 		instaKill = forcedInstaKill;
-		var k:Float = 4 / limit;
-		hpStep = HP_STEP * k;
-		hitDamage = HIT_DAMAGE * k;
-	}
-
-	function reduceHP():Void
-	{
-		maxHP = Math.min(2, maxHP + hpStep);
-		refreshBarOverlay();
+		hitLimit = limit;
 	}
 
 	override function update(elapsed:Float)
 	{
 		super.update(elapsed);
 
-		if (input.update(elapsed, true, !dodging))
+		if (input.update(true, canDodge && !dodging))
 			bfDodge();
 
 		if (vignette != null && vignette.alpha > 0)
 			vignette.alpha = Math.max(0, vignette.alpha - (1.2 * elapsed));
 
-		if (healthKB != null)
-		{
-			healthKB.x = game.healthBar.x + (BAR_WIDTH - (BAR_WIDTH * (maxHP / 2)));
-			healthKB.y = game.healthBar.y;
-		}
-
-		// La vida no puede bajar del "piso" que dejan los golpes de sierra.
-		if (maxHP > 0 && game.health < maxHP && !game.practiceMode)
-			game.health = 0;
+		bar.update();
 	}
 
 	// ----------------------------------------------------------------------
@@ -225,6 +176,8 @@ class KBDodge extends FlxBasic
 		disableNotes();
 		playBFAnim('dodge');
 		dodging = true;
+		canDodge = false;
+		blockedSaw = false;
 		if (dodgeTimer == null)
 			dodgeTimer = new FlxTimer();
 		dodgeTimer.start(dodgeDuration, onDodgeEnd); // start() reinicia si ya estaba activo
@@ -238,6 +191,11 @@ class KBDodge extends FlxBasic
 			game.boyfriend.dance();
 		}
 		dodging = false;
+
+		var wait:Float = blockedSaw ? dodgeCooldown : Math.max(dodgeCooldown, MISS_COOLDOWN);
+		if (cooldownTimer == null)
+			cooldownTimer = new FlxTimer();
+		cooldownTimer.start(wait, function(_) canDodge = true);
 	}
 
 	/** Las notas cercanas no deben pisar la animación de esquive. */
@@ -273,14 +231,25 @@ class KBDodge extends FlxBasic
 			case 'KB_AlertDouble':
 				alertSequence(2, true);
 			case 'KB_AttackPrepare':
+				enableDodgeWindow();
 				alertSequence(1, true);
 				sawAnim('prepare');
 			case 'KB_AttackFire':
 				attack(parseType(value1), true);
 			case 'KB_AttackFireDOUBLE':
-				if (value1 == null || value1 == '')
+				if (value1 == '1')
+					enableDodgeWindow();
+				else
 					attack(2, true);
 		}
+	}
+
+	/** El chart avisa de un ataque: se anula la espera para que se pueda esquivar. */
+	function enableDodgeWindow():Void
+	{
+		if (cooldownTimer != null)
+			cooldownTimer.cancel();
+		canDodge = true;
 	}
 
 	function parseType(v:String):Int
@@ -370,14 +339,10 @@ class KBDodge extends FlxBasic
 
 	function checkHit():Void
 	{
-		if (dodging || game.isDead)
+		if (dodging)
+			blockedSaw = true;
+		if (dodging || game.cpuControlled || game.isDead)
 			return;
-
-		if (input.consumeBuffer())
-		{
-			bfDodge();
-			return;
-		}
 
 		playBFAnim('hurt');
 
@@ -389,10 +354,7 @@ class KBDodge extends FlxBasic
 			return;
 		}
 
-		game.health -= hitDamage;
-		reduceHP();
-
-		if (game.health >= maxHP)
+		if (bar.hit(hitLimit))
 			FlxG.sound.play(Paths.sound('bonk'), ClientPrefs.data.kbSawVolume);
 		else
 			sawGameOver = true;
@@ -402,6 +364,8 @@ class KBDodge extends FlxBasic
 	{
 		if (dodgeTimer != null)
 			dodgeTimer.cancel();
+		if (cooldownTimer != null)
+			cooldownTimer.cancel();
 		if (hitTimer != null)
 			hitTimer.cancel();
 		super.destroy();

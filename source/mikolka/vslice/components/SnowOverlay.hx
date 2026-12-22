@@ -32,7 +32,7 @@ class SnowOverlay extends Sprite
 	/** true = las bolitas suben desde abajo, false = caen desde arriba */
 	static inline var RISE:Bool = false;
 
-	static inline var COUNT:Int = #if mobile 60 #else 100 #end;
+	static inline var COUNT:Int = #if mobile 35 #else 100 #end;
 
 	var flakes:Array<Flake> = [];
 	var lastTime:Float;

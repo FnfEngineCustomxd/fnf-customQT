@@ -52,9 +52,12 @@ class MusicBeatState extends FlxState
 		}
 	}
 
-	public function addHitbox(defaultDrawTarget:Bool = false):Void
+	public function addHitbox(defaultDrawTarget:Bool = false, needsExtra:Bool = false):Void
 	{
-		var extraMode = MobileData.extraActions.get(ClientPrefs.data.extraHints);
+		var hints:String = ClientPrefs.data.extraHints;
+		if (needsExtra && hints != "DOUBLE")
+			hints = "SINGLE";
+		var extraMode = MobileData.extraActions.get(hints);
 
 		hitbox = new Hitbox(extraMode,MobileData.getButtonsColors());
 

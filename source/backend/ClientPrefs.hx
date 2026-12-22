@@ -115,6 +115,7 @@ import states.InitState;
 		'instakill' => false,
 		'practice' => false,
 		'botplay' => false,
+		'autohold' => false,
 		'opponentplay' => false
 	];
 
@@ -129,6 +130,8 @@ import states.InitState;
 	public var badWindow:Float = 135.0;
 	public var safeFrames:Float = 10.0;
 	public var guitarHeroSustains:Bool = true;
+	public var fogShader:Bool = true;
+	public var fogIntensity:Float = 0.5;
 	public var discordRPC:Bool = true;
 	public var loadingScreen:Bool = true;
 	public var language:String = 'en-US';

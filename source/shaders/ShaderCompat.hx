@@ -37,6 +37,7 @@ class ShaderCompat
 
 	static var tracked:Array<FlxRuntimeShader> = [];
 	static var time:Float = 0;
+	static var frame:Int = 0;
 	static var hooked:Bool = false;
 
 	// Arreglos compartidos para no crear basura en cada frame.
@@ -98,7 +99,9 @@ class ShaderCompat
 		// BOM (como un caracter o como 3 bytes): ningún shader válido empieza con un caracter no ASCII.
 		while (s.length > 0 && s.charCodeAt(0) > 127)
 			s = s.substr(1);
-		return s.split('\r\n').join('\n').split('\r').join('\n');
+		s = s.split('\r\n').join('\n').split('\r').join('\n');
+		// El motor antepone su propio #version; uno repetido impide compilar.
+		return ~/^[ \t]*#version[^\n]*/gm.replace(s, '');
 	}
 
 	static function ensurePrecision(src:String):String
@@ -135,6 +138,10 @@ class ShaderCompat
 		out.add('#pragma header\n');
 		if (!isDeclared(body, 'iTime'))
 			out.add('uniform float iTime;\n');
+		if (!isDeclared(body, 'iTimeDelta'))
+			out.add('uniform float iTimeDelta;\n');
+		if (!isDeclared(body, 'iFrame'))
+			out.add('uniform int iFrame;\n');
 		if (!isDeclared(body, 'iResolution'))
 			out.add('uniform vec3 iResolution;\n');
 		if (!isDeclared(body, 'iMouse'))
@@ -178,6 +185,8 @@ class ShaderCompat
 		resArr[0] = FlxG.width;
 		resArr[1] = FlxG.height;
 		s.setFloat('iTime', time);
+		s.setFloat('iTimeDelta', FlxG.elapsed);
+		s.setInt('iFrame', frame);
 		s.setFloatArray('iResolution', resArr);
 		s.setFloatArray('iMouse', mouseArr);
 	}
@@ -193,6 +202,7 @@ class ShaderCompat
 			return;
 
 		time += FlxG.elapsed;
+		frame++;
 
 		var resChanged:Bool = (FlxG.width != lastW || FlxG.height != lastH);
 		if (resChanged)
@@ -220,6 +230,8 @@ class ShaderCompat
 		for (s in tracked)
 		{
 			s.setFloat('iTime', time);
+			s.setFloat('iTimeDelta', FlxG.elapsed);
+			s.setInt('iFrame', frame);
 			if (resChanged)
 				s.setFloatArray('iResolution', resArr);
 			if (mouseChanged)
@@ -232,6 +244,7 @@ class ShaderCompat
 	{
 		tracked = [];
 		time = 0;
+		frame = 0;
 		shadertoy.clear();
 	}
 }

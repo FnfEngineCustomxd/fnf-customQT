@@ -25,6 +25,8 @@ class CustomRating extends FlxSpriteGroup
 	var nuzzus:Bool;
 	var fadeTween:FlxTween;
 	var fadeTimer:FlxTimer = new FlxTimer();
+	// Gráficos ya resueltos: evita buscar la ruta en Paths en cada nota
+	var graphics:Map<String, flixel.graphics.FlxGraphic> = [];
 
 	public function new(game:PlayState)
 	{
@@ -44,9 +46,20 @@ class CustomRating extends FlxSpriteGroup
 
 		// Precarga para evitar tirones al jugar
 		for (name in ['epic', 'sick', 'good', 'bad', 'shit', 'miss'])
-			Paths.image(imagePath(name));
+			getGraphic(name);
 		for (i in 0...10)
-			Paths.image(imagePath('num$i'));
+			getGraphic('num$i');
+	}
+
+	function getGraphic(name:String):flixel.graphics.FlxGraphic
+	{
+		var graphic = graphics.get(name);
+		if (graphic == null)
+		{
+			graphic = Paths.image(imagePath(name));
+			graphics.set(name, graphic);
+		}
+		return graphic;
 	}
 
 	public function hit(rating:String)
@@ -62,7 +75,7 @@ class CustomRating extends FlxSpriteGroup
 		wipe();
 		alpha = 1;
 
-		if (!ClientPrefs.data.hideHud)
+		if (!ClientPrefs.data.hideHud && ClientPrefs.data.popUpRating)
 		{
 			displayRating(rating);
 			displayCombo(game.combo);
@@ -92,7 +105,7 @@ class CustomRating extends FlxSpriteGroup
 			add(spr);
 		}
 		spr.visible = true;
-		spr.loadGraphic(Paths.image(imagePath(graphic)));
+		spr.loadGraphic(getGraphic(graphic));
 		return spr;
 	}
 

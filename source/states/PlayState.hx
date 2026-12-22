@@ -209,6 +209,9 @@ class PlayState extends MusicBeatState
 	public var iconP2:HealthIcon;
 	public var camHUD:FlxCamera;
 	public var camGame:FlxCamera;
+	public var camFog:FlxCamera;
+	var fogSprite:FlxSprite;
+	var fogEffect:shaders.FogShader;
 	public var camOther:FlxCamera;
 	public var luaTpadCam:FlxCamera;
 	public var cameraSpeed:Float = 1;
@@ -338,6 +341,21 @@ class PlayState extends MusicBeatState
 		camHUD.bgColor.alpha = 0;
 		camOther.bgColor.alpha = 0;
 		luaTpadCam.bgColor.alpha = 0;
+
+		// Niebla: cámara propia entre el escenario y el HUD
+		if (ClientPrefs.data.shaders)
+		{
+			camFog = new FlxCamera();
+			camFog.bgColor.alpha = 0;
+			FlxG.cameras.add(camFog, false);
+
+			fogEffect = new shaders.FogShader();
+			fogSprite = new FlxSprite().makeGraphic(FlxG.width, FlxG.height, FlxColor.WHITE);
+			fogSprite.shader = fogEffect;
+			fogSprite.cameras = [camFog];
+			fogSprite.visible = ClientPrefs.data.fogShader;
+			add(fogSprite);
+		}
 
 		FlxG.cameras.add(camHUD, false);
 		FlxG.cameras.add(camOther, false);
@@ -662,7 +680,9 @@ class PlayState extends MusicBeatState
 		#end
 
 		#if TOUCH_CONTROLS_ALLOWED
-		addHitbox();
+		// Las canciones con KB necesitan el botón extra para esquivar
+		var needsDodge:Bool = (ClientPrefs.data.kbDodge || ClientPrefs.data.kbDodge2) && KBDodge.chartHasKBEvents();
+		addHitbox(false, needsDodge);
 		hitbox.visible = true;
 		hitbox.onButtonDown.add(onHintPress);
 		hitbox.onButtonUp.add(onHintRelease);
@@ -1815,7 +1835,8 @@ class PlayState extends MusicBeatState
 		var playerStrumLineY = strumLineY;
 
 		#if TOUCH_CONTROLS_ALLOWED
-		final isHitboxArrowMode = ClientPrefs.data.extraHints == "ARROWS" && ClientPrefs.data.middleScroll;
+		final isHitboxArrowMode = ClientPrefs.data.extraHints == "ARROWS" && ClientPrefs.data.middleScroll
+			&& !((ClientPrefs.data.kbDodge || ClientPrefs.data.kbDodge2) && KBDodge.chartHasKBEvents());
 		if(isHitboxArrowMode && ClientPrefs.data.downScroll) playerStrumLineY -= 50;
 		Note.swagWidth = 160 * (isHitboxArrowMode ? 0.8 : 0.7);
 		#else
@@ -2008,6 +2029,12 @@ var allowDebugKeys:Bool = true;
 
 override public function update(elapsed:Float)
 {
+	if (fogSprite != null)
+	{
+		fogSprite.visible = ClientPrefs.data.fogShader && ClientPrefs.data.shaders;
+		fogEffect.update(elapsed, ClientPrefs.data.fogIntensity);
+	}
+
 	if (!inCutscene && !paused && !freezeCamera)
 	{
 		FlxG.camera.followLerp = 0.04 * cameraSpeed * playbackRate;
@@ -2395,6 +2422,7 @@ function doDeathCheck(?skipHealthCheck:Bool = false)
 			FlxTimer.globalManager.clear();
 			FlxTween.globalManager.clear();
 			FlxG.camera.filters = [];
+			if (camFog != null) camFog.visible = false;
 
 			if (GameOverSubstate.deathDelay > 0)
 			{
@@ -4563,10 +4591,7 @@ public function createRuntimeShader(shaderName:String):ErrorHandledRuntimeShader
 	}
 
 	var arr:Array<String> = runtimeShaders.get(shaderName);
-	var shader:ErrorHandledRuntimeShader = new ErrorHandledRuntimeShader(shaderName, arr[0], arr[1]);
-	if (ShaderCompat.isShadertoy(shaderName))
-		ShaderCompat.track(shader);
-	return shader;
+	return shaders.ShaderLoader.build(shaderName, arr);
 	#else
 	FlxG.log.warn("Platform unsupported for Runtime Shaders!");
 	return null;
@@ -4592,7 +4617,7 @@ public function initLuaShader(name:String, ?glslVersion:Int = 120)
 		var found:Bool = false;
 		if (NativeFileSystem.exists(frag))
 		{
-			frag = ShaderCompat.fixFragment(name, NativeFileSystem.getContent(frag));
+			frag = NativeFileSystem.getContent(frag);
 			found = true;
 		}
 		else
@@ -4600,23 +4625,29 @@ public function initLuaShader(name:String, ?glslVersion:Int = 120)
 
 		if (NativeFileSystem.exists(vert))
 		{
-			vert = ShaderCompat.fixVertex(NativeFileSystem.getContent(vert));
+			vert = NativeFileSystem.getContent(vert);
 			found = true;
 		}
 		else
 			vert = null;
 
+		var hxc:String = folder + name + '.hxc';
+		if (NativeFileSystem.exists(hxc))
+			found = true;
+		else
+			hxc = null;
+
 		if (found)
 		{
-			runtimeShaders.set(name, [frag, vert]);
+			runtimeShaders.set(name, [frag, vert, hxc]);
 			// trace('Found shader $name!');
 			return true;
 		}
 	}
 	#if (LUA_ALLOWED || HSCRIPT_ALLOWED)
-	addTextToDebug('Missing shader $name .frag AND .vert files!', FlxColor.RED);
+	addTextToDebug('Missing shader $name (.frag, .vert or .hxc)!', FlxColor.RED);
 	#else
-	FlxG.log.warn('Missing shader $name .frag AND .vert files!');
+	FlxG.log.warn('Missing shader $name (.frag, .vert or .hxc)!');
 	#end
 	#else
 	FlxG.log.warn('This platform doesn\'t support Runtime Shaders!');

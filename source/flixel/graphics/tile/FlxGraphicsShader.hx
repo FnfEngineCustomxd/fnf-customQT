@@ -153,48 +153,32 @@ class FlxGraphicsShader extends GraphicsShader
 		#end
 
 		
-		var new_prefix = prefix;
 		var vertex = glVertexSource;
 		var fragment = glFragmentSource;
-		new_prefix += 'varying vec4 output_FragColor;\n';
+		var vertexPrefix = prefix;
+		var fragmentPrefix = prefix;
 
+		// Solo se reemplazan palabras completas: "in" no debe tocar "int", "sin" ni "main".
 		#if lime_opengles
-		if(useNewerRendering){
-			new_prefix = new_prefix
-				.replace("attribute", "in")
-				.replace("varying", "out")
-				.replace("texture2D", "texture")
-				.replace("gl_FragColor", "output_FragColor");
-			vertex = vertex
-				.replace("attribute", "in")
-				.replace("varying", "out")
-				.replace("texture2D", "texture")
-				.replace("gl_FragColor", "output_FragColor");
-			fragment = fragment
-				.replace("varying", "in")
-				.replace("texture2D", "texture")
-				.replace("gl_FragColor", "output_FragColor");
+		if (useNewerRendering)
+		{
+			vertex = ~/\battribute\b/g.replace(vertex, "in");
+			vertex = ~/\bvarying\b/g.replace(vertex, "out");
+			vertex = ~/\btexture2D\b/g.replace(vertex, "texture");
+			fragment = ~/\bvarying\b/g.replace(fragment, "in");
+			fragment = ~/\btexture2D\b/g.replace(fragment, "texture");
+			fragment = ~/\bgl_FragColor\b/g.replace(fragment, "output_FragColor");
+			fragmentPrefix += "out vec4 output_FragColor;\n";
 		}
-		else{
-			vertex = vertex
-				.replace("out", "varying")
-				.replace("in", "attribute")
-				.replace("texture", "texture2D")
-				.replace("output_FragColor", "gl_FragColor");
-			new_prefix = new_prefix
-				.replace("out", "varying")
-				.replace("in", "attribute")
-				.replace("texture", "texture2D")
-				.replace("output_FragColor", "gl_FragColor");
-			fragment = fragment
-				.replace("in", "attribute")
-				.replace("texture", "texture2D")
-				.replace("output_FragColor", "gl_FragColor");
+		else
+		{
+			vertex = ~/\btexture\s*\(/g.replace(vertex, "texture2D(");
+			fragment = ~/\btexture\s*\(/g.replace(fragment, "texture2D(");
 		}
 		#end
 		
-		vertex = new_prefix+vertex;
-		fragment = new_prefix+fragment;
+		vertex = vertexPrefix + vertex;
+		fragment = fragmentPrefix + fragment;
 
 		var id = vertex + fragment;
 

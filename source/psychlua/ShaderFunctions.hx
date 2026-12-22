@@ -3,13 +3,80 @@ package psychlua;
 #if (!flash && sys)
 import flixel.addons.display.FlxRuntimeShader;
 import shaders.ShaderCompat;
+import shaders.ErrorHandlerShader.ErrorHandledRuntimeShader;
+import openfl.filters.BitmapFilter;
+import openfl.filters.ShaderFilter;
 #end
 
 class ShaderFunctions
 {
+	#if (!flash && sys)
+	// Shaders de cámara activos, por nombre (tag)
+	static var cameraShaders:Map<String, {camera:FlxCamera, shader:FlxRuntimeShader, filter:ShaderFilter}> = new Map();
+	static var hooked:Bool = false;
+
+	static function removeCameraTag(tag:String):Bool
+	{
+		var data = cameraShaders.get(tag);
+		if (data == null)
+			return false;
+		if (data.camera.filters != null)
+		{
+			var list:Array<BitmapFilter> = data.camera.filters.copy();
+			list.remove(data.filter);
+			data.camera.filters = list;
+		}
+		cameraShaders.remove(tag);
+		return true;
+	}
+	#end
+
 	public static function implement(funk:FunkinLua)
 	{
 		var lua = funk.lua;
+		#if (!flash && sys)
+		if (!hooked)
+		{
+			hooked = true;
+			FlxG.signals.preStateSwitch.add(function() cameraShaders.clear());
+		}
+		#end
+
+		// addCameraShader('camGame', 'miShader', 'tagOpcional'): se pueden apilar varios
+		funk.addLocalCallback("addCameraShader", function(camera:String, shader:String, ?tag:String) {
+			if(!ClientPrefs.data.shaders) return false;
+
+			#if (!flash && sys)
+			if(!funk.runtimeShaders.exists(shader) && !funk.initLuaShader(shader))
+			{
+				FunkinLua.luaTrace('addCameraShader: Shader $shader is missing!', false, false, FlxColor.RED);
+				return false;
+			}
+			if (tag == null || tag == '')
+				tag = shader;
+			removeCameraTag(tag);
+
+			var arr:Array<String> = funk.runtimeShaders.get(shader);
+			var runtime = shaders.ShaderLoader.build(shader, arr);
+
+			var cam:FlxCamera = LuaUtils.cameraFromString(camera);
+			var filter:ShaderFilter = new ShaderFilter(runtime);
+			var list:Array<BitmapFilter> = cam.filters != null ? cam.filters.copy() : [];
+			list.push(filter);
+			cam.filters = list;
+			cameraShaders.set(tag, {camera: cam, shader: runtime, filter: filter});
+			return true;
+			#else
+			return false;
+			#end
+		});
+		funk.addLocalCallback("removeCameraShader", function(tag:String) {
+			#if (!flash && sys)
+			return removeCameraTag(tag);
+			#else
+			return false;
+			#end
+		});
 		// shader shit
 		funk.addLocalCallback("initLuaShader", function(name:String) {
 			if(!ClientPrefs.data.shaders) return false;
@@ -40,9 +107,7 @@ class ShaderFunctions
 
 			if(leObj != null) {
 				var arr:Array<String> = funk.runtimeShaders.get(shader);
-				leObj.shader = new FlxRuntimeShader(ShaderCompat.fixFragment(shader, arr[0]), ShaderCompat.fixVertex(arr[1]));
-				if (ShaderCompat.isShadertoy(shader))
-					ShaderCompat.track(leObj.shader);
+				leObj.shader = shaders.ShaderLoader.build(shader, arr);
 				return true;
 			}
 			#else
@@ -275,6 +340,10 @@ class ShaderFunctions
 		var target:FlxSprite = null;
 		if(split.length > 1) target = LuaUtils.getVarInArray(LuaUtils.getPropertyLoop(split), split[split.length-1]);
 		else target = LuaUtils.getObjectDirectly(split[0]);
+
+		// setShaderFloat & co. también funcionan con el tag de un shader de cámara
+		if(target == null && cameraShaders.exists(obj))
+			return cameraShaders.get(obj).shader;
 
 		if(target == null)
 		{

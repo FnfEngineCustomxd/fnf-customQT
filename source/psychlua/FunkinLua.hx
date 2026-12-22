@@ -1592,7 +1592,8 @@ class FunkinLua {
 
 		try{
 			var realName = NativeFileSystem.getPathLike(scriptName);
-			var isString = realName == null;
+			// En Android los assets van dentro del APK: no tienen ruta real en disco
+			var isString = realName == null && !NativeFileSystem.exists(scriptName);
 			var result:Dynamic = null;
 			var fixed:String = null;
 			if(!isString && ClientPrefs.data.safeScripts)
@@ -1603,8 +1604,10 @@ class FunkinLua {
 			}
 			if(fixed != null)
 				result = LuaL.dostring(lua, fixed);
-			else if(!isString)
+			else if(realName != null)
 				result = LuaL.dofile(lua, realName);
+			else if(!isString)
+				result = LuaL.dostring(lua, NativeFileSystem.getContent(scriptName));
 			else
 				result = LuaL.dostring(lua, scriptName);
 
@@ -1848,21 +1851,14 @@ class FunkinLua {
 		if(runtimeShaders.exists(name))
 		{
 			var shaderData:Array<String> = runtimeShaders.get(name);
-			if(shaderData != null && (shaderData[0] != null || shaderData[1] != null))
+			if(shaderData != null && (shaderData[0] != null || shaderData[1] != null || shaderData[2] != null))
 			{
 				luaTrace('Shader $name was already initialized!');
 				return true;
 			}
 		}
 
-		var foldersToCheck:Array<String> = [Paths.mods('shaders/')];
-		if(Mods.currentModDirectory != null && Mods.currentModDirectory.length > 0)
-			foldersToCheck.insert(0, Paths.mods(Mods.currentModDirectory + '/shaders/'));
-
-		for(mod in Mods.getGlobalMods())
-			foldersToCheck.insert(0, Paths.mods(mod + '/shaders/'));
-
-		for (folder in foldersToCheck)
+		for (folder in Mods.directoriesWithFile(Paths.getSharedPath(), 'shaders/'))
 		{
 			if(NativeFileSystem.exists(folder))
 			{
@@ -1883,15 +1879,20 @@ class FunkinLua {
 				}
 				else vert = null;
 
+				var hxc:String = folder + name + '.hxc';
+				if(NativeFileSystem.exists(hxc))
+					found = true;
+				else hxc = null;
+
 				if(found)
 				{
-					runtimeShaders.set(name, [frag, vert]);
+					runtimeShaders.set(name, [frag, vert, hxc]);
 					//trace('Found shader $name!');
 					return true;
 				}
 			}
 		}
-		luaTrace('Missing shader $name .frag AND .vert files!', false, false, FlxColor.RED);
+		luaTrace('Missing shader $name (.frag, .vert or .hxc)!', false, false, FlxColor.RED);
 		#else
 		luaTrace('This platform doesn\'t support Runtime Shaders!', false, false, FlxColor.RED);
 		#end

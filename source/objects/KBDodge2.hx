@@ -14,7 +14,7 @@ import flixel.graphics.FlxGraphic;
  * Diferencias con KBDodge (versión 1):
  *  - Hay que activar el esquive con el evento "EnableDodge" (como en el Lua original).
  *  - Esquive con cooldown (dodgeCooldown) y duraciones configurables por evento.
- *  - Sistema de 3 oportunidades: cada golpe limita la vida (0.85 -> 0.5 -> 0.25) y el 4º golpe mata.
+ *  - Usa la misma barra de vida de KB que la versión 1 (KBHealthBar).
  *  - Capa de glitch ("layer") que se vuelve más opaca con cada golpe.
  *  - Alertas quíntuple y séxtuple, y la sierra sigue al boyfriend.
  *
@@ -43,8 +43,8 @@ class KBDodge2 extends FlxBasic
 	/** KBDodge no tiene sonido de esquive. Pon aquí una ruta (ej. 'hazard/dodge') si quieres uno. */
 	static final DODGE_SOUND:String = '';
 
-	// Puntos (fracción de golpes -> vida máxima) de la curva de healthCap; fuera de la función para no crear el arreglo en cada golpe.
-	static final CAP_POINTS:Array<Array<Float>> = [[0.0, 1.0], [0.25, 0.85], [0.5, 0.5], [0.75, 0.25], [1.0, 0.0]];
+	/** Espera mínima tras un esquive al aire (castiga el spam). */
+	static inline var MISS_COOLDOWN:Float = 0.3;
 
 	public var dodging:Bool = false;
 	public var canDodge:Bool = true;
@@ -57,6 +57,8 @@ class KBDodge2 extends FlxBasic
 
 	// Golpes recibidos hasta ahora.
 	var hits:Int = 0;
+	var bar:KBHealthBar;
+	var blockedSaw:Bool = false;
 	// Límite elegido en el menú "Sawblade Hits Limit": el golpe nº hitLimit mata (4 = el sistema original de 3 oportunidades).
 	var hitLimit:Int = 4;
 
@@ -229,6 +231,7 @@ class KBDodge2 extends FlxBasic
 			Paths.sound(snd);
 		Paths.sound('bonk');
 
+		bar = new KBHealthBar(game);
 		input = new KBTouchDodge(game);
 		game.add(this);
 		game.add(alert);
@@ -255,7 +258,7 @@ class KBDodge2 extends FlxBasic
 		if (game.endingSong)
 			dodgeEnabled = false;
 
-		if (input.update(elapsed, dodgeEnabled, canDodge && !dodging))
+		if (input.update(dodgeEnabled, canDodge && !dodging))
 			bfDodge();
 
 		if (autoPrepareBeats.length > 0)
@@ -283,6 +286,8 @@ class KBDodge2 extends FlxBasic
 			if (saw.animation.curAnim != null && saw.animation.curAnim.finished)
 				sawFollow = false;
 		}
+
+		bar.update();
 	}
 
 	/** Otros scripts / eventos pueden pedir un "prepare" automático en un beat concreto. */
@@ -295,25 +300,6 @@ class KBDodge2 extends FlxBasic
 	public function setHitLimit(limit:Int):Void
 	{
 		hitLimit = Std.int(Math.max(0, limit));
-	}
-
-	/**
-	 * Vida máxima permitida tras recibir la fracción t = golpes/límite.
-	 * Con límite 4 da exactamente 0.85 / 0.5 / 0.25 (las del Lua); con otros límites interpola la misma curva.
-	 */
-	function healthCap(t:Float):Float
-	{
-		var pts:Array<Array<Float>> = CAP_POINTS;
-		for (i in 1...pts.length)
-		{
-			if (t <= pts[i][0])
-			{
-				var a:Array<Float> = pts[i - 1];
-				var b:Array<Float> = pts[i];
-				return a[1] + (b[1] - a[1]) * (t - a[0]) / (b[0] - a[0]);
-			}
-		}
-		return 0;
 	}
 
 	/** PlayState lo llama al morir (equivale a onGameOver del Lua). */
@@ -345,6 +331,7 @@ class KBDodge2 extends FlxBasic
 
 		dodging = true;
 		canDodge = false;
+		blockedSaw = false;
 		if (dodgeTimer == null)
 			dodgeTimer = new FlxTimer();
 		dodgeTimer.start(dodgeDuration, onDodgeEnd);
@@ -361,7 +348,7 @@ class KBDodge2 extends FlxBasic
 
 		if (cooldownTimer == null)
 			cooldownTimer = new FlxTimer();
-		cooldownTimer.start(dodgeCooldown, onCooldownEnd);
+		cooldownTimer.start(blockedSaw ? dodgeCooldown : Math.max(dodgeCooldown, MISS_COOLDOWN / game.playbackRate), onCooldownEnd);
 	}
 
 	function onCooldownEnd(_:FlxTimer):Void
@@ -642,33 +629,28 @@ class KBDodge2 extends FlxBasic
 
 	function onHitTimer(_:FlxTimer):Void
 	{
+		if (dodging)
+			blockedSaw = true;
 		if (dodging || game.cpuControlled || game.isDead)
 			return;
-
-		if (input.consumeBuffer())
-		{
-			canDodge = true;
-			bfDodge();
-			return;
-		}
 
 		if (hurtTimer != null)
 			hurtTimer.cancel();
 
-		if (hitLimit <= 0 || hits >= hitLimit - 1)
+		if (hitLimit <= 0)
 		{
 			// Golpe mortal
-			if (game.practiceMode)
-				hitLayer(Std.int(Math.max(1, hitLimit)));
 			playSnd('bonk', 0.765);
 			game.health = -0.5;
 			return;
 		}
 
 		hits++;
-		game.health = Math.min(game.health, healthCap(hits / hitLimit));
+		var alive:Bool = bar.hit(hitLimit);
 		doHurtsBF();
 		hitLayer(hits);
+		if (!alive && hits >= hitLimit && !game.practiceMode)
+			game.health = -0.5;
 	}
 
 	function doHurtsBF():Void
