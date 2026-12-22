@@ -1,6 +1,5 @@
 package objects;
 
-import openfl.Lib;
 import openfl.text.TextField;
 import openfl.text.TextFormat;
 import openfl.utils.Assets;
@@ -27,7 +26,7 @@ class StyledFPS extends TextField
 		visible = false;
 	}
 
-	private override function __enterFrame(deltaTime:Float):Void
+	private override function __enterFrame(deltaTime:Int):Void
 	{
 		var now:Float = haxe.Timer.stamp();
 		times.push(now);
@@ -60,7 +59,9 @@ class StyledFPS extends TextField
 		else
 		{
 			var parts:Array<String> = Std.string(Math.round(memory / 1048576 * 100) / 100).split('.');
-			var decimals:String = StringTools.rpad(parts.length > 1 ? parts[1] : '', '0', 2);
+			var decimals:String = parts.length > 1 ? parts[1] : '';
+			while (decimals.length < 2)
+				decimals += '0';
 			text = 'FPS:${times.length}\nRAM Usage:${parts[0]}.$decimals MB';
 		}
 	}
