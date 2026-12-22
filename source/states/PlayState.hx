@@ -210,8 +210,7 @@ class PlayState extends MusicBeatState
 	public var camHUD:FlxCamera;
 	public var camGame:FlxCamera;
 	public var camFog:FlxCamera;
-	var fogSprite:FlxSprite;
-	var fogEffect:shaders.FogShader;
+	var fogSprite:objects.FogOverlay;
 	public var camOther:FlxCamera;
 	public var luaTpadCam:FlxCamera;
 	public var cameraSpeed:Float = 1;
@@ -343,17 +342,15 @@ class PlayState extends MusicBeatState
 		luaTpadCam.bgColor.alpha = 0;
 
 		// Niebla: cámara propia entre el escenario y el HUD
-		if (ClientPrefs.data.shaders)
+		if (ClientPrefs.data.fogShader)
 		{
 			camFog = new FlxCamera();
 			camFog.bgColor.alpha = 0;
 			FlxG.cameras.add(camFog, false);
 
-			fogEffect = new shaders.FogShader();
-			fogSprite = new FlxSprite().makeGraphic(FlxG.width, FlxG.height, FlxColor.WHITE);
-			fogSprite.shader = fogEffect;
+			fogSprite = new objects.FogOverlay();
 			fogSprite.cameras = [camFog];
-			fogSprite.visible = ClientPrefs.data.fogShader;
+			fogSprite.alpha = ClientPrefs.data.fogIntensity;
 			add(fogSprite);
 		}
 
@@ -2031,8 +2028,8 @@ override public function update(elapsed:Float)
 {
 	if (fogSprite != null)
 	{
-		fogSprite.visible = ClientPrefs.data.fogShader && ClientPrefs.data.shaders;
-		fogEffect.update(elapsed, ClientPrefs.data.fogIntensity);
+		fogSprite.visible = ClientPrefs.data.fogShader;
+		fogSprite.alpha = ClientPrefs.data.fogIntensity;
 	}
 
 	if (!inCutscene && !paused && !freezeCamera)

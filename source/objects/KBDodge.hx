@@ -101,8 +101,10 @@ class KBDodge extends FlxBasic
 
 		// --- Sierra ---
 		saw = new FlxSprite(-860, 630);
-		saw.frames = Paths.getSparrowAtlas('hazard/qt-port/attackv6');
-		if (saw.frames != null)
+		// La hoja de la sierra mide 4096x4096: solo se carga si se va a ver
+		if (ClientPrefs.data.kbSawVisible)
+			saw.frames = Paths.getSparrowAtlas('hazard/qt-port/attackv6');
+		if (ClientPrefs.data.kbSawVisible && saw.frames != null)
 		{
 			saw.scale.set(1.15, 1.15);
 			saw.antialiasing = aa;
@@ -308,7 +310,7 @@ class KBDodge extends FlxBasic
 	// ----------------------------------------------------------------------
 	function sawAnim(anim:String):Void
 	{
-		if (saw.frames == null)
+		if (!ClientPrefs.data.kbSawVisible || saw.frames == null)
 			return;
 		saw.visible = true;
 		saw.alpha = 1;

@@ -43,7 +43,7 @@ class GraphicsSettingsSubState extends BaseOptionsMenu
 		addOption(option);
 
 		var option:Option = new Option('Fog',
-			'If checked, adds fog to every song.\nRequires Shaders to be enabled.',
+			'If checked, adds fog to every song.',
 			'fogShader',
 			BOOL);
 		addOption(option);
