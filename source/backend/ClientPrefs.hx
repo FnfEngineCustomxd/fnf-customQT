@@ -130,6 +130,7 @@ import states.InitState;
 	public var ratingOffset:Int = 0;
 	public var showMs:Bool = false;
 	public var safeScripts:Bool = true;
+	public var disabledAssets:Array<String> = []; // carpetas apagadas (AssetToggles)
 	public var hudStyle:String = 'Psych';
 	public var epicWindow:Float = 22.5;
 	public var sickWindow:Float = 45.0;

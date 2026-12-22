@@ -300,7 +300,8 @@ class KBDodge2 extends FlxBasic
 		if (game.endingSong)
 			dodgeEnabled = false;
 
-		if (input.update(dodgeEnabled, canDodge && !dodging))
+		// Siempre se puede esquivar, igual que en KBDodge
+		if (input.update(true, canDodge && !dodging))
 			bfDodge();
 
 		if (autoPrepareBeats.length > 0)

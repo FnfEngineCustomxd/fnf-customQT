@@ -342,7 +342,8 @@ class PlayState extends MusicBeatState
 		luaTpadCam.bgColor.alpha = 0;
 
 		// Niebla: cámara propia entre el escenario y el HUD
-		if (ClientPrefs.data.fogShader)
+		// La niebla cubre toda la pantalla: en calidad baja o con intensidad 0 ni se crea
+		if (ClientPrefs.data.fogShader && !ClientPrefs.data.lowQuality && ClientPrefs.data.fogIntensity > 0)
 		{
 			camFog = new FlxCamera();
 			camFog.bgColor.alpha = 0;

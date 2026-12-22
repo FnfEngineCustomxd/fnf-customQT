@@ -36,6 +36,9 @@ class KBPositionSubState extends MusicBeatSubstate
 		startY = moveSaw ? ClientPrefs.data.kbSawY : ClientPrefs.data.kbAlertY;
 	}
 
+	var uiCam:flixel.FlxCamera;
+	var mouseWasVisible:Bool = false;
+
 	override function create()
 	{
 		super.create();
@@ -59,7 +62,15 @@ class KBPositionSubState extends MusicBeatSubstate
 		makeButton(FlxG.width - 210, FlxG.height - 70, 0xFF208030, 'SAVE');
 
 		refresh();
-		cameras = [FlxG.cameras.list[FlxG.cameras.list.length - 1]];
+		// Cámara propia por encima de todo: Opciones oculta funnyCam al abrir submenús
+		uiCam = new flixel.FlxCamera();
+		uiCam.bgColor.alpha = 0;
+		FlxG.cameras.add(uiCam, false);
+		cameras = [uiCam];
+		mouseWasVisible = FlxG.mouse.visible;
+		#if desktop
+		FlxG.mouse.visible = true;
+		#end
 	}
 
 	function makeAlert():Void
@@ -254,5 +265,16 @@ class KBPositionSubState extends MusicBeatSubstate
 			lastY = p.y;
 		}
 		p.put();
+	}
+
+	override function destroy()
+	{
+		super.destroy();
+		if (uiCam != null)
+		{
+			FlxG.mouse.visible = mouseWasVisible;
+			FlxG.cameras.remove(uiCam);
+			uiCam = null;
+		}
 	}
 }

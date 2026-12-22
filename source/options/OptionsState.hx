@@ -15,6 +15,7 @@ class OptionsState extends MusicBeatState
 		'Visuals',
 		'Gameplay',
 		'KB Dodge',
+		'Engine Assets',
 		'Others',
 		'P-Slice Options',
 		'V-Slice Options',
@@ -56,6 +57,8 @@ class OptionsState extends MusicBeatState
 				openSubState(new options.VisualsSettingsSubState());
 			case 'Gameplay':
 				openSubState(new options.GameplaySettingsSubState());
+			case 'Engine Assets':
+				openSubState(new options.EngineAssetsSubState());
 			case 'Others':
 				openSubState(new options.OtherSettingsSubState());
 			case 'KB Dodge':

@@ -548,9 +548,13 @@ class Note extends FlxSprite
 			}
 		}
 		if(copyScale){
-			scale.x = strumScale.x;
-			if(!isSustainNote) scale.y = strumScale.y;
-			updateHitbox();
+			// Solo recalcula la hitbox cuando la escala cambia, no en cada frame de cada nota
+			var newY:Float = isSustainNote ? scale.y : strumScale.y;
+			if(scale.x != strumScale.x || scale.y != newY)
+			{
+				scale.set(strumScale.x, newY);
+				updateHitbox();
+			}
 		}
 	}
 

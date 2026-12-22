@@ -50,6 +50,7 @@ class InitState extends MusicBeatState
 
 		trace("Loading game settings");
 		ClientPrefs.loadPrefs();
+		backend.AssetToggles.apply();
 
 		trace("Loading translations");
 		Language.reloadPhrases();

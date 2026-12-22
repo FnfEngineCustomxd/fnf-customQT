@@ -57,9 +57,29 @@ class CustomRating extends FlxSpriteGroup
 		if (graphic == null)
 		{
 			graphic = Paths.image(imagePath(name));
+			// Sin imagen de miss se dibuja una, para no dejar la del rating anterior
+			if (graphic == null && name == 'miss')
+				graphic = makeMissGraphic();
 			graphics.set(name, graphic);
 		}
 		return graphic;
+	}
+
+	var missGraphic:flixel.graphics.FlxGraphic;
+
+	function makeMissGraphic():flixel.graphics.FlxGraphic
+	{
+		// El rating se escala después, así que la fuente compensa esa escala
+		var size:Float = nuzzus ? NUZZUS_RATING_SCALE : (PlayState.isPixelStage ? PIXEL_SCALE * 0.48 : 0.49);
+		var text = new flixel.text.FlxText(0, 0, 0, 'MISS', Std.int(64 / size));
+		text.setFormat(Paths.font('vcr.ttf'), Std.int(64 / size), 0xFFFF4040, CENTER,
+			flixel.text.FlxText.FlxTextBorderStyle.OUTLINE, 0xFF000000);
+		text.borderSize = Math.max(1, 5 / size);
+		text.drawFrame(true);
+		missGraphic = flixel.graphics.FlxGraphic.fromBitmapData(text.pixels.clone(), true);
+		missGraphic.destroyOnNoUse = false;
+		text.destroy();
+		return missGraphic;
 	}
 
 	public function hit(rating:String)
@@ -104,8 +124,10 @@ class CustomRating extends FlxSpriteGroup
 			spr = new FlxSprite();
 			add(spr);
 		}
-		spr.visible = true;
-		spr.loadGraphic(getGraphic(graphic));
+		var image = getGraphic(graphic);
+		spr.visible = image != null;
+		if (image != null)
+			spr.loadGraphic(image);
 		return spr;
 	}
 
@@ -173,5 +195,10 @@ class CustomRating extends FlxSpriteGroup
 		fadeTimer.cancel();
 		if (fadeTween != null) fadeTween.cancel();
 		super.destroy();
+		if (missGraphic != null)
+		{
+			FlxG.bitmap.remove(missGraphic);
+			missGraphic = null;
+		}
 	}
 }

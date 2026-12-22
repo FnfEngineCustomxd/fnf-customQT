@@ -36,6 +36,9 @@ class KBSkinSubState extends MusicBeatSubstate
 		this.kind = kind;
 	}
 
+	var uiCam:flixel.FlxCamera;
+	var mouseWasVisible:Bool = false;
+
 	override function create()
 	{
 		super.create();
@@ -60,7 +63,15 @@ class KBSkinSubState extends MusicBeatSubstate
 		}
 
 		refresh();
-		cameras = [FlxG.cameras.list[FlxG.cameras.list.length - 1]];
+		// Cámara propia por encima de todo: Opciones oculta funnyCam al abrir submenús
+		uiCam = new flixel.FlxCamera();
+		uiCam.bgColor.alpha = 0;
+		FlxG.cameras.add(uiCam, false);
+		cameras = [uiCam];
+		mouseWasVisible = FlxG.mouse.visible;
+		#if desktop
+		FlxG.mouse.visible = true;
+		#end
 	}
 
 	function makeText(x:Float, y:Float, width:Float, size:Int):FlxText
@@ -74,7 +85,7 @@ class KBSkinSubState extends MusicBeatSubstate
 	function refresh(?message:String):Void
 	{
 		entries = [];
-		#if desktop
+		#if (desktop || android)
 		entries.push({type: 'browse', name: ''});
 		#end
 		for (name in KBSkins.importCandidates())
@@ -150,9 +161,18 @@ class KBSkinSubState extends MusicBeatSubstate
 		refresh();
 	}
 
+	#if android
+	var picking:Bool = false;
+	#end
+
 	function browse():Void
 	{
-		#if desktop
+		#if android
+		var open:Dynamic = lime.system.JNI.createStaticMethod('kb/picker/KBFilePicker', 'pick', '(Ljava/lang/String;)V');
+		open(KBSkins.importFolder());
+		picking = true;
+		redraw('Select the PNG and its XML together (long press to select both).');
+		#elseif desktop
 		pick('png', 'Select the PNG', function(png:String)
 		{
 			var xml:String = Path.withoutExtension(png) + '.xml';
@@ -299,6 +319,32 @@ class KBSkinSubState extends MusicBeatSubstate
 	override function update(elapsed:Float)
 	{
 		super.update(elapsed);
+		#if android
+		if (picking)
+		{
+			var check:Dynamic = lime.system.JNI.createStaticMethod('kb/picker/KBFilePicker', 'poll', '()Ljava/lang/String;');
+			var picked:String = check();
+			if (picked != null && picked != '')
+			{
+				picking = false;
+				wait = 5;
+				if (picked == '-')
+					redraw();
+				else if (picked.charAt(0) == '!')
+					redraw(picked.substr(1));
+				else
+				{
+					var base:String = KBSkins.importFolder() + '/' + picked;
+					startNaming('$base.png', '$base.xml');
+				}
+				return;
+			}
+			// Si "Archivos" no devolvió nada, BACK permite salir
+			if (!controls.BACK)
+				return;
+			picking = false;
+		}
+		#end
 		if (wait > 0)
 		{
 			wait--;
@@ -365,5 +411,11 @@ class KBSkinSubState extends MusicBeatSubstate
 	{
 		stopNaming();
 		super.destroy();
+		if (uiCam != null)
+		{
+			FlxG.mouse.visible = mouseWasVisible;
+			FlxG.cameras.remove(uiCam);
+			uiCam = null;
+		}
 	}
 }

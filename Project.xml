@@ -152,6 +152,7 @@
 
 	<classpath name="source" />
 	<java if="android" path="source/external/android/java" />
+	<config type="android" extension="kb.picker.KBFilePicker" if="android" />
 
 	<!-- __________________________ Game Assets & Etc. __________________________ -->
 
