@@ -163,6 +163,10 @@ class KBDodge extends FlxBasic
 	{
 		if (healthKB == null)
 			return;
+		// Sin golpes no hay nada que dibujar (y así no se corta la imagen en cientos de frames de 1 px)
+		healthKB.visible = maxHP > 0;
+		if (!healthKB.visible)
+			return;
 		// Se limita al tamaño real de la imagen: un recorte más grande que ella deja el sprite sin frames.
 		var w:Int = Std.int(Math.max(1, Math.min(BAR_WIDTH * (maxHP / 2), healthKBGraphic.width)));
 		var h:Int = Std.int(Math.max(1, Math.min(BAR_HEIGHT, healthKBGraphic.height)));

@@ -136,7 +136,9 @@ class Option
 		if(child != null)
 		{
 			_text = newValue;
-			child.text = Language.getPhrase('setting_$_translationKey-${getValue()}', _text);
+			var shown:String = Language.getPhrase('setting_$_translationKey-${getValue()}', _text);
+			if (child.text != shown) // reconstruir las letras es caro
+				child.text = shown;
 			return _text;
 		}
 		return null;

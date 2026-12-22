@@ -6,8 +6,14 @@ class ScriptGuard
 	static inline var MAX_ERRORS:Int = 5;
 	static var errors:Map<String, Int> = [];
 
+	/** Mientras no haya fallos, no hace falta armar la clave en cada llamada. */
+	public static var hasErrors(default, null):Bool = false;
+
 	public static function reset():Void
+	{
 		errors.clear();
+		hasErrors = false;
+	}
 
 	public static function blocked(key:String):Bool
 		return ClientPrefs.data.safeScripts && errors.exists(key) && errors.get(key) >= MAX_ERRORS;
@@ -23,6 +29,7 @@ class ScriptGuard
 			return false;
 		var count:Int = errors.exists(key) ? errors.get(key) + 1 : 1;
 		errors.set(key, count);
+		hasErrors = true;
 		if (count == 1 || count == MAX_ERRORS)
 			log('$key: $error' + (count == MAX_ERRORS ? ' [desactivada]' : ''));
 		return count == MAX_ERRORS;
@@ -41,6 +48,11 @@ class ScriptGuard
 			trace('[ScriptGuard] No se pudo escribir el log: $e');
 		#end
 	}
+
+	static final BAD_CHARS:EReg = ~/[\x{201C}\x{201D}\x{2018}\x{2019}\x{A0}\x{FEFF}\x{200B}]/u;
+
+	public static function needsCleaning(code:String):Bool
+		return BAD_CHARS.match(code);
 
 	/**
 	 * Cambia comillas tipográficas usadas como delimitadores y caracteres invisibles.

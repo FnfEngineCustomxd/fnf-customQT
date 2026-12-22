@@ -1598,8 +1598,8 @@ class FunkinLua {
 			if(!isString && ClientPrefs.data.safeScripts)
 			{
 				var code:String = NativeFileSystem.getContent(scriptName);
-				var cleaned:String = backend.ScriptGuard.clean(code, true);
-				if(cleaned != code) fixed = cleaned;
+				if(backend.ScriptGuard.needsCleaning(code))
+					fixed = backend.ScriptGuard.clean(code, true);
 			}
 			if(fixed != null)
 				result = LuaL.dostring(lua, fixed);
@@ -1637,8 +1637,8 @@ class FunkinLua {
 
 		lastCalledFunction = func;
 		lastCalledScript = this;
-		var guardKey:String = '$scriptName:$func';
-		if(backend.ScriptGuard.blocked(guardKey)) return LuaUtils.Function_Continue;
+		var guardKey:String = backend.ScriptGuard.hasErrors ? '$scriptName:$func' : null;
+		if(guardKey != null && backend.ScriptGuard.blocked(guardKey)) return LuaUtils.Function_Continue;
 		try {
 			if(lua == null) return LuaUtils.Function_Continue;
 
@@ -1660,7 +1660,7 @@ class FunkinLua {
 			if (status != Lua.LUA_OK) {
 				var error:String = getErrorMessage(status);
 				luaTrace("ERROR (" + func + "): " + error, false, false, FlxColor.RED);
-				if(backend.ScriptGuard.fail(guardKey, error))
+				if(backend.ScriptGuard.fail('$scriptName:$func', error))
 					luaTrace('Safe Mode: $func disabled in $scriptName', false, false, FlxColor.YELLOW);
 				return LuaUtils.Function_Continue;
 			}
@@ -1668,7 +1668,7 @@ class FunkinLua {
 			// If successful, pass and then return the result.
 			var result:Dynamic = cast Convert.fromLua(lua, -1);
 			if (result == null) result = LuaUtils.Function_Continue;
-			backend.ScriptGuard.success(guardKey);
+			if(guardKey != null) backend.ScriptGuard.success(guardKey);
 
 			Lua.pop(lua, 1);
 			if(closed) stop();

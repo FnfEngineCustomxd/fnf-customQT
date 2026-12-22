@@ -199,6 +199,7 @@ class PlayState extends MusicBeatState
 	public var kbDodge2:KBDodge2 = null;
 	public var cpuControlled:Bool = false;
 	public var practiceMode:Bool = false;
+	public var autoHold:Bool = false;
 	public var pressMissDamage:Float = 0.05;
 
 	public var botplaySine:Float = 0;
@@ -325,6 +326,7 @@ class PlayState extends MusicBeatState
 		healthLoss = ClientPrefs.getGameplaySetting('healthloss');
 		instakillOnMiss = ClientPrefs.getGameplaySetting('instakill');
 		practiceMode = ClientPrefs.getGameplaySetting('practice');
+		autoHold = ClientPrefs.getGameplaySetting('autohold', false);
 		cpuControlled = ClientPrefs.getGameplaySetting('botplay');
 		guitarHeroSustains = ClientPrefs.data.guitarHeroSustains;
 
@@ -1588,6 +1590,19 @@ class PlayState extends MusicBeatState
 		var oldNote:Note = null;
 		var sectionsData:Array<SwagSection> = PlayState.SONG.notes;
 		var ghostNotesCaught:Int = 0;
+		// Índice de notas por columna/lado/tipo/tiempo: evita recorrer todas las notas en cada nota nueva
+		var noteIndex:Map<String, Array<Note>> = new Map<String, Array<Note>>();
+		function noteKey(column:Int, mustPress:Bool, type:String, time:Float):String
+			return column + ':' + mustPress + ':' + type + ':' + time;
+		function indexNote(note:Note):Void
+		{
+			var key:String = noteKey(note.noteData, note.mustPress, note.noteType, note.strumTime);
+			var list:Array<Note> = noteIndex.get(key);
+			if (list == null)
+				noteIndex.set(key, [note]);
+			else
+				list.push(note);
+		}
 		var daBpm:Float = Conductor.bpm;
 
 		for (section in sectionsData)
@@ -1610,16 +1625,17 @@ class PlayState extends MusicBeatState
 				if (i != 0)
 				{
 					// CLEAR ANY POSSIBLE GHOST NOTES
-					for (evilNote in unspawnNotes)
+					var key:String = noteKey(noteColumn, gottaHitNote, noteType, spawnTime);
+					var ghosts:Array<Note> = noteIndex.get(key);
+					if (ghosts != null)
 					{
-						var matches:Bool = (noteColumn == evilNote.noteData && gottaHitNote == evilNote.mustPress && evilNote.noteType == noteType);
-						if (matches && Math.abs(spawnTime - evilNote.strumTime) == 0.0)
+						for (evilNote in ghosts)
 						{
 							evilNote.destroy();
 							unspawnNotes.remove(evilNote);
 							ghostNotesCaught++;
-							// continue;
 						}
+						noteIndex.remove(key);
 					}
 				}
 
@@ -1633,6 +1649,7 @@ class PlayState extends MusicBeatState
 
 				swagNote.scrollFactor.set();
 				unspawnNotes.push(swagNote);
+				indexNote(swagNote);
 
 				var curStepCrochet:Float = 60 / daBpm * 1000 / 4.0;
 				final roundSus:Int = Math.round(swagNote.sustainLength / curStepCrochet);
@@ -1650,6 +1667,7 @@ class PlayState extends MusicBeatState
 						sustainNote.scrollFactor.set();
 						sustainNote.parent = swagNote;
 						unspawnNotes.push(sustainNote);
+						indexNote(sustainNote);
 						swagNote.tail.push(sustainNote);
 
 						sustainNote.correctionOffset = swagNote.height / 2;
@@ -3580,12 +3598,16 @@ private function onHintRelease(button:TouchButton):Void
 #end
 
 // Hold notes
+var holdArray:Array<Bool> = [];
+var pressArray:Array<Bool> = [];
+var releaseArray:Array<Bool> = [];
+
 private function keysCheck():Void
 {
 	// HOLDING
-	var holdArray:Array<Bool> = [];
-	var pressArray:Array<Bool> = [];
-	var releaseArray:Array<Bool> = [];
+	holdArray.resize(0);
+	pressArray.resize(0);
+	releaseArray.resize(0);
 	for (key in keysArray)
 	{
 		holdArray.push(controls.pressed(key));
@@ -3613,6 +3635,9 @@ private function keysCheck():Void
 				if (canHit && n.isSustainNote)
 				{
 					var released:Bool = !holdArray[n.noteData];
+					// Basta con haber pulsado el inicio de la nota
+					if (autoHold && n.parent != null && n.parent.wasGoodHit)
+						released = false;
 
 					if (!released)
 						goodNoteHit(n);
@@ -3910,7 +3935,11 @@ public function goodNoteHit(note:Note):Void
 		{
 			var spr = playerStrums.members[note.noteData];
 			if (spr != null)
+			{
 				spr.playAnim('confirm', true);
+				if (autoHold && note.isSustainNote && !controls.pressed(keysArray[note.noteData]))
+					spr.resetAnim = Conductor.stepCrochet * 1.25 / 1000 / playbackRate;
+			}
 		}
 		else
 			strumPlayAnim(false, Std.int(Math.abs(note.noteData)), Conductor.stepCrochet * 1.25 / 1000 / playbackRate);
@@ -4261,11 +4290,13 @@ public function callOnLuas(funcToCall:String, args:Array<Dynamic> = null, ignore
 	if (excludeValues == null)
 		excludeValues = [LuaUtils.Function_Continue];
 
-	var arr:Array<FunkinLua> = [];
+	var arr:Array<FunkinLua> = null; // solo se crea si hay scripts cerrados
 	for (script in luaArray)
 	{
 		if (script.closed)
 		{
+			if (arr == null)
+				arr = [];
 			arr.push(script);
 			continue;
 		}
@@ -4286,10 +4317,14 @@ public function callOnLuas(funcToCall:String, args:Array<Dynamic> = null, ignore
 			returnVal = myValue;
 
 		if (script.closed)
+		{
+			if (arr == null)
+				arr = [];
 			arr.push(script);
+		}
 	}
 
-	if (arr.length > 0)
+	if (arr != null)
 		for (script in arr)
 			luaArray.remove(script);
 	#end
@@ -4318,8 +4353,8 @@ public function callOnHScript(funcToCall:String, args:Array<Dynamic> = null, ?ig
 		if (script == null || !script.exists(funcToCall) || exclusions.contains(script.origin))
 			continue;
 
-		var guardKey:String = '${script.origin}:$funcToCall';
-		if (backend.ScriptGuard.blocked(guardKey))
+		var guardKey:String = backend.ScriptGuard.hasErrors ? '${script.origin}:$funcToCall' : null;
+		if (guardKey != null && backend.ScriptGuard.blocked(guardKey))
 			continue;
 
 		try
@@ -4327,11 +4362,11 @@ public function callOnHScript(funcToCall:String, args:Array<Dynamic> = null, ?ig
 			var callValue = script.call(funcToCall, args);
 			if (callValue == null) // Iris ya mostró el error
 			{
-				if (backend.ScriptGuard.fail(guardKey, 'runtime error'))
+				if (backend.ScriptGuard.fail('${script.origin}:$funcToCall', 'runtime error'))
 					addTextToDebug('Safe Mode: $funcToCall disabled in ${script.origin}', FlxColor.YELLOW);
 				continue;
 			}
-			backend.ScriptGuard.success(guardKey);
+			if (guardKey != null) backend.ScriptGuard.success(guardKey);
 			var myValue:Dynamic = callValue.returnValue;
 
 			if ((myValue == LuaUtils.Function_StopHScript || myValue == LuaUtils.Function_StopAll)
@@ -4348,7 +4383,7 @@ public function callOnHScript(funcToCall:String, args:Array<Dynamic> = null, ?ig
 		catch (e:Dynamic)
 		{
 			addTextToDebug('ERROR (${script.origin}: $funcToCall) - $e', FlxColor.RED);
-			if (backend.ScriptGuard.fail(guardKey, Std.string(e)))
+			if (backend.ScriptGuard.fail('${script.origin}:$funcToCall', Std.string(e)))
 				addTextToDebug('Safe Mode: $funcToCall disabled in ${script.origin}', FlxColor.YELLOW);
 		}
 	}
@@ -4359,8 +4394,6 @@ public function callOnHScript(funcToCall:String, args:Array<Dynamic> = null, ?ig
 
 public function setOnScripts(variable:String, arg:Dynamic, exclusions:Array<String> = null)
 {
-	if (exclusions == null)
-		exclusions = [];
 	setOnLuas(variable, arg, exclusions);
 	setOnHScript(variable, arg, exclusions);
 }
@@ -4368,11 +4401,11 @@ public function setOnScripts(variable:String, arg:Dynamic, exclusions:Array<Stri
 public function setOnLuas(variable:String, arg:Dynamic, exclusions:Array<String> = null)
 {
 	#if LUA_ALLOWED
-	if (exclusions == null)
-		exclusions = [];
+	if (luaArray.length == 0)
+		return;
 	for (script in luaArray)
 	{
-		if (exclusions.contains(script.scriptName))
+		if (exclusions != null && exclusions.contains(script.scriptName))
 			continue;
 
 		script.set(variable, arg);
@@ -4383,11 +4416,11 @@ public function setOnLuas(variable:String, arg:Dynamic, exclusions:Array<String>
 public function setOnHScript(variable:String, arg:Dynamic, exclusions:Array<String> = null)
 {
 	#if HSCRIPT_ALLOWED
-	if (exclusions == null)
-		exclusions = [];
+	if (hscriptArray.length == 0)
+		return;
 	for (script in hscriptArray)
 	{
-		if (exclusions.contains(script.origin))
+		if (exclusions != null && exclusions.contains(script.origin))
 			continue;
 
 		script.set(variable, arg);

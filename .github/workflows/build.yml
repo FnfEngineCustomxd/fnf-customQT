@@ -93,9 +93,9 @@ jobs:
       - name: Sign APK
         env:
           OUT_DIR: ./export/release/android/bin/app/build/outputs/apk/release
-          SIGNING_KEY: ${{ secrets.MIKOLKA_PASSWORD }}
+          SIGNING_KEY: ${{ secrets.ANDROID_KEY_PASSWORD }}
           SIGNING_ALIAS: pslice
-          SIGNING_FILE: ${{ secrets.MIKOLKA_KEYSTORE }}
+          SIGNING_FILE: ${{ secrets.ANDROID_KEYSTORE }}
         run: |
           set -e
           ls -la "$OUT_DIR"
@@ -108,7 +108,7 @@ jobs:
           if [ -n "$SIGNING_FILE" ] && [ -n "$SIGNING_KEY" ]; then
             printf '%s' "$SIGNING_FILE" | base64 -d > ./key.keystore
           else
-            echo "::warning::No hay secrets de firma (MIKOLKA_KEYSTORE / MIKOLKA_PASSWORD). Se firma con una llave temporal generada en este build."
+            echo "::warning::No hay secrets de firma (ANDROID_KEYSTORE / ANDROID_KEY_PASSWORD). Se firma con una llave temporal: este APK NO podra actualizar uno instalado antes (hay que desinstalar primero)."
             SIGNING_KEY=android
             keytool -genkeypair -keystore ./key.keystore -alias "$SIGNING_ALIAS" \
               -keyalg RSA -keysize 2048 -validity 10000 \
@@ -126,6 +126,10 @@ jobs:
             "$OUT_DIR/${PROJECT_NAME}-release.apk"
           rm -f "$OUT_DIR/unsigned.apk"
           rm -f ./key.keystore
+
+          # Si la firma o la alineacion estan mal, el build falla aqui
+          "$BT/apksigner" verify --verbose --print-certs "$OUT_DIR/${PROJECT_NAME}-release.apk"
+          "$BT/zipalign" -c -P 16 4 "$OUT_DIR/${PROJECT_NAME}-release.apk"
           ls -la "$OUT_DIR"
 
       - name: Upload Artifact

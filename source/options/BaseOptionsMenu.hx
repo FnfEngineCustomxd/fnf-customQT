@@ -102,7 +102,7 @@ class BaseOptionsMenu extends MusicBeatSubstate
 				optionText.x -= 80;
 				optionText.startPosition.x -= 80;
 				// optionText.xAdd -= 80;
-				var valueText:AttachedText = new AttachedText('' + optionsArray[i].getValue(), optionText.width + 60);
+				var valueText:AttachedText = new AttachedText('', optionText.width + 60); // el texto lo pone updateTextFrom
 				valueText.sprTracker = optionText;
 				valueText.copyAlpha = true;
 				valueText.ID = i;
@@ -577,6 +577,13 @@ class BaseOptionsMenu extends MusicBeatSubstate
 		descBox.updateHitbox();
 
 		curOption = optionsArray[curSelected]; // shorter lol
+	
+		for (num => item in grpOptions.members)
+			item.visible = Math.abs(num - curSelected) <= 5;
+		for (checkbox in checkboxGroup)
+			checkbox.visible = Math.abs(checkbox.ID - curSelected) <= 5;
+		for (text in grpTexts)
+			text.visible = Math.abs(text.ID - curSelected) <= 5;
 	}
 
 	function reloadCheckboxes()

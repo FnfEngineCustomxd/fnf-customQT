@@ -56,14 +56,16 @@ class KBTouchDodge
 		#if TOUCH_CONTROLS_ALLOWED
 		if (usesExtraButtons())
 		{
-			var buttons = [game.hitbox.buttonExtra];
+			// Sin crear un arreglo en cada frame
+			var first = game.hitbox.buttonExtra;
+			tapped = first.justPressed;
+			held = first.pressed;
 			if (ClientPrefs.data.extraHints == "DOUBLE")
-				buttons.push(game.hitbox.buttonExtra2);
-			for (button in buttons)
 			{
-				if (button.justPressed)
+				var second = game.hitbox.buttonExtra2;
+				if (second.justPressed)
 					tapped = true;
-				if (button.pressed)
+				if (second.pressed)
 					held = true;
 			}
 		}
