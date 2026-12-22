@@ -61,6 +61,11 @@ import states.InitState;
 	public var kbSawVolume:Float = 1;
 	public var kbAlertVisible:Bool = true;
 	public var kbSawVisible:Bool = true;
+	public var kbDodgeSound:Bool = false;
+	public var kbAlertX:Float = 0; // ajustes del editor de posiciones (píxeles de pantalla)
+	public var kbAlertY:Float = 0;
+	public var kbSawX:Float = 0;
+	public var kbSawY:Float = 0;
 	public var kbHitLimit:Int = 8; // última opción elegida en el menú "Sawblade Hits Limit"
 	public var pauseButton:Bool = true;
 	public var centerRatings:Bool = true;

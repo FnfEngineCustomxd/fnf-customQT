@@ -57,7 +57,38 @@ class KBDodgeSettingsSubState extends BaseOptionsMenu
 			BOOL);
 		addOption(option);
 
+		var option:Option = new Option('Dodge Sound',
+			'Plays a sound when you dodge.',
+			'kbDodgeSound',
+			BOOL);
+		addOption(option);
+
 		super();
+
+		positionButton = new flixel.FlxSprite(FlxG.width - 400, 30).makeGraphic(370, 70, 0xFF2040A0);
+		add(positionButton);
+		var label = new flixel.text.FlxText(positionButton.x, positionButton.y + 20, 370, 'MOVE ALERTS / SAWS', 26);
+		label.setFormat(Paths.font('vcr.ttf'), 26, flixel.util.FlxColor.WHITE, CENTER);
+		add(label);
+	}
+
+	var positionButton:flixel.FlxSprite;
+
+	override function update(elapsed:Float)
+	{
+		super.update(elapsed);
+
+		var open:Bool = FlxG.keys.justPressed.P;
+		if (FlxG.mouse.justPressed && FlxG.mouse.overlaps(positionButton, camera))
+			open = true;
+		#if FLX_TOUCH
+		for (touch in FlxG.touches.list)
+			if (touch.justPressed && touch.overlaps(positionButton, camera))
+				open = true;
+		#end
+
+		if (open)
+			openSubState(new substates.KBPositionSubState());
 	}
 
 	// Las dos versiones de KB Dodge son excluyentes: al activar una se apaga la otra.

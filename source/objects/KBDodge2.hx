@@ -40,8 +40,8 @@ class KBDodge2 extends FlxBasic
 		'hazard/attack', 'hazard/attack-double', 'hazard/attack-triple', 'hazard/attack-quadruple', 'hazard/attack-quintuple', 'hazard/attack-sixtuple'
 	];
 
-	/** KBDodge no tiene sonido de esquive. Pon aquí una ruta (ej. 'hazard/dodge') si quieres uno. */
-	static final DODGE_SOUND:String = '';
+	/** Solo suena si la opción `kbDodgeSound` está activa. */
+	static final DODGE_SOUND:String = 'dodge';
 
 	/** Espera mínima tras un esquive al aire (castiga el spam). */
 	static inline var MISS_COOLDOWN:Float = 0.3;
@@ -125,7 +125,7 @@ class KBDodge2 extends FlxBasic
 		var aa:Bool = ClientPrefs.data.antialiasing;
 
 		// --- Alerta (simple/doble/triple/cuádruple/careless) ---
-		alert = new FlxSprite(FlxG.width - 700, 205);
+		alert = new FlxSprite(FlxG.width - 700 + ClientPrefs.data.kbAlertX, 205 + ClientPrefs.data.kbAlertY);
 		alert.frames = Paths.getSparrowAtlas('hazard/qt-port/attack_alert_NEW');
 		if (alert.frames != null)
 		{
@@ -142,7 +142,7 @@ class KBDodge2 extends FlxBasic
 		alert.visible = false;
 
 		// --- Alerta quíntuple ---
-		alert5 = new FlxSprite(407, 75);
+		alert5 = new FlxSprite(407 + ClientPrefs.data.kbAlertX, 75 + ClientPrefs.data.kbAlertY);
 		alert5.frames = Paths.getSparrowAtlas('hazard/qt-port/attack_alert_QUINTUPLE');
 		if (alert5.frames != null)
 		{
@@ -155,7 +155,7 @@ class KBDodge2 extends FlxBasic
 		alert5.visible = false;
 
 		// --- Alerta séxtuple ---
-		alert6 = new FlxSprite(405, 87);
+		alert6 = new FlxSprite(405 + ClientPrefs.data.kbAlertX, 87 + ClientPrefs.data.kbAlertY);
 		alert6.frames = Paths.getSparrowAtlas('hazard/qt-port/attack_alert_SIXTUPLE');
 		if (alert6.frames != null)
 		{
@@ -328,7 +328,7 @@ class KBDodge2 extends FlxBasic
 
 		disableNotes();
 		playBFAnim('dodge');
-		if (DODGE_SOUND != '')
+		if (ClientPrefs.data.kbDodgeSound)
 			playSnd(DODGE_SOUND);
 
 		dodging = true;
@@ -595,8 +595,8 @@ class KBDodge2 extends FlxBasic
 			py = 20;
 			ox = -333;
 		}
-		saw.x = sawAnchorX + px;
-		saw.y = sawAnchorY + py;
+		saw.x = sawAnchorX + px + ClientPrefs.data.kbSawX / game.defaultCamZoom;
+		saw.y = sawAnchorY + py + ClientPrefs.data.kbSawY / game.defaultCamZoom;
 		saw.offset.set(ox, oy + 30);
 	}
 
