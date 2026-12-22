@@ -273,7 +273,7 @@ class KBDodge extends FlxBasic
 
 	function attackType(value:String):Int
 	{
-		return switch (value == null ? '' : StringTools.trim(value).toLowerCase())
+		return switch (value == null ? '' : value.trim().toLowerCase())
 		{
 			case '2' | 'double': 2;
 			case '3' | 'triple': 3;
