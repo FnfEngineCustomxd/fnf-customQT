@@ -91,6 +91,8 @@ class GameOverSubstate extends MusicBeatSubstate
 		PlayState.instance.setOnScripts('inGameOver', true);
 		PlayState.instance.callOnScripts('onGameOverStart', []);
 		PlayState.instance.stagesFunc((stage) -> stage.gameOverStart(this));
+		if (PlayState.instance.kbDodge != null)
+			PlayState.instance.kbDodge.onGameOverStart(this);
 		FlxG.sound.music.loadEmbedded(Paths.music(loopSoundName), true);
 
 		#if TOUCH_CONTROLS_ALLOWED

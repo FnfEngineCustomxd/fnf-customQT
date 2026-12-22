@@ -1,54 +1,53 @@
 package objects;
 
-import flixel.FlxBasic;
 import backend.ClientPrefs;
+import flixel.FlxBasic;
 import flixel.FlxSprite;
-import flixel.util.FlxTimer;
 import flixel.graphics.FlxGraphic;
-
-
+import flixel.util.FlxTimer;
+import openfl.utils.AssetType;
+import substates.GameOverSubstate;
 
 /**
- * Mecánica "KB" (alertas + sierra + esquive con SPACE), portada del script KB_Dodge.lua.
+ * Mecánica "KB", port de KB_Dodge.lua con el límite de golpes del menú "Sawblade Hits Limit".
  *
  * PlayState la crea solo si la opción `kbDodge` está activa
  * y el chart contiene al menos un evento que empiece por "KB_".
  */
 class KBDodge extends FlxBasic
 {
-	static final ALERT_ANIMS:Array<String> = ['alert', 'alertDOUBLE', 'alertTRIPLE', 'alertQUAD'];
-	static final ALERT_SOUNDS:Array<String> = ['hazard/alert', 'hazard/alertDouble', 'hazard/alertTriple', 'hazard/alertQuadruple'];
-	static final ATTACK_SOUNDS:Array<String> = ['hazard/attack', 'hazard/attack-double', 'hazard/attack-triple', 'hazard/attack-quadruple'];
+	// Índice = nivel - 1
+	static final ALERT_SOUNDS:Array<String> = [
+		'hazard/alert', 'hazard/alertDouble', 'hazard/alertTriple', 'hazard/alertQuadruple', 'alertQuintuple', 'alertSixtuple'
+	];
+	static final ATTACK_SOUNDS:Array<String> = [
+		'hazard/attack', 'hazard/attack-double', 'hazard/attack-triple', 'hazard/attack-quadruple', 'attack-quintuple', 'attack-sixtuple'
+	];
+	static final ALERT_OFFSETS:Array<Array<Float>> = [[0, 0], [70, 5], [150, 56], [152, 38], [0, 0], [0, 0]];
 
-	public var dodgeDuration:Float = 0.22;
+	public var dodgeDuration:Float = 0.222;
 	public var dodging:Bool = false;
 	public var instaKill:Bool = false;
-	/** true si el último golpe de sierra fue el que mató a BF (por si lo quieres usar en el Game Over). */
+	/** true si el golpe que mató a BF fue una sierra. */
 	public var sawGameOver:Bool = false;
 
 	var game:PlayState;
 	var input:KBTouchDodge;
-
-	/** true si la canción obliga al instakill (el menú no lo puede cambiar). */
-	var forcedInstaKill:Bool = false;
-
 	var bar:KBHealthBar;
 	var hitLimit:Int = 4;
-
-	public var canDodge:Bool = true;
-	/** Espera tras un esquive que sí paró una sierra. */
-	public var dodgeCooldown:Float = 0.1;
-	/** Espera tras un esquive al aire (castiga el spam). */
-	static inline var MISS_COOLDOWN:Float = 0.3;
-	var blockedSaw:Bool = false;
-	var cooldownTimer:FlxTimer;
+	var forcedInstaKill:Bool = false;
+	var gfDodging:Bool = false;
 
 	var alert:FlxSprite;
+	var alert5:FlxSprite;
+	var alert6:FlxSprite;
 	var saw:FlxSprite;
 	var vignette:FlxSprite;
+	var sawKill:FlxSprite;
 
-	var dodgeTimer:FlxTimer;
-	var hitTimer:FlxTimer;
+	var dodgeTimer:FlxTimer = new FlxTimer();
+	var gfTimer:FlxTimer = new FlxTimer();
+	var hitTimer:FlxTimer = new FlxTimer();
 
 	/** ¿El chart actual usa algún evento KB_*? */
 	public static function chartHasKBEvents():Bool
@@ -63,12 +62,11 @@ class KBDodge extends FlxBasic
 
 	public static function isKBEvent(name:String):Bool
 	{
-		switch (name)
+		return switch (name)
 		{
-			case 'KB_Alert' | 'KB_AlertDouble' | 'KB_AttackPrepare' | 'KB_AttackFire' | 'KB_AttackFireDOUBLE':
-				return true;
+			case 'KB_Alert' | 'KB_AlertDouble' | 'KB_AttackPrepare' | 'KB_AttackFire' | 'KB_AttackFireDOUBLE': true;
+			default: false;
 		}
-		return false;
 	}
 
 	public function new(game:PlayState)
@@ -79,297 +77,303 @@ class KBDodge extends FlxBasic
 
 		forcedInstaKill = Paths.formatToSongPath(PlayState.SONG.song) == 'termination-classic';
 		instaKill = forcedInstaKill;
-		var aa:Bool = ClientPrefs.data.antialiasing;
 
 		bar = new KBHealthBar(game);
+		input = new KBTouchDodge(game);
 
-		// --- Alerta ---
-		alert = new FlxSprite(FlxG.width - 700, 205);
-		alert.frames = Paths.getSparrowAtlas('hazard/qt-port/attack_alert_NEW');
+		alert = makeAlert('hazard/qt-port/attack_alert_NEW');
 		if (alert.frames != null)
 		{
-			alert.scale.set(1.5, 1.5);
-			alert.antialiasing = aa;
-			alert.animation.addByPrefix('alert', 'kb_attack_animation_alert-single', 24, false);
-			alert.animation.addByPrefix('alertDOUBLE', 'kb_attack_animation_alert-double', 24, false);
-			alert.animation.addByPrefix('alertTRIPLE', 'kb_attack_animation_alert-triple', 24, false);
-			alert.animation.addByPrefix('alertQUAD', 'kb_attack_animation_alert-quad', 24, false);
+			alert.animation.addByPrefix('1', 'kb_attack_animation_alert-single', 24, false);
+			alert.animation.addByPrefix('2', 'kb_attack_animation_alert-double', 24, false);
+			alert.animation.addByPrefix('3', 'kb_attack_animation_alert-triple', 24, false);
+			alert.animation.addByPrefix('4', 'kb_attack_animation_alert-quad', 24, false);
 		}
-		alert.cameras = ClientPrefs.data.kbAlertVisible ? [game.camHUD] : [];
-		alert.alpha = 0.001;
-		alert.visible = false; // no se dibuja hasta usarse
 
-		// --- Sierra ---
-		saw = new FlxSprite(-860, 630);
-		// La hoja de la sierra mide 4096x4096: solo se carga si se va a ver
+		alert5 = makeAlert(pickImage('hazard/qt-port/Attack_alert_QUINTU', 'hazard/qt-port/attack_alert_QUINTUPLE'));
+		if (alert5.frames != null)
+			alert5.animation.addByPrefix('5', 'Attack_alert-QN', 24, false);
+
+		alert6 = makeAlert(pickImage('hazard/qt-port/Attack_alert_SEXT', 'hazard/qt-port/attack_alert_SIXTUPLE'));
+		if (alert6.frames != null)
+			alert6.animation.addByPrefix('6', 'Attack_alert-DS', 24, false);
+
+		saw = new FlxSprite(-860, 660);
 		if (ClientPrefs.data.kbSawVisible)
-			saw.frames = Paths.getSparrowAtlas('hazard/qt-port/attackv6');
-		if (ClientPrefs.data.kbSawVisible && saw.frames != null)
+		{
+			var zramirez:Bool = game.dad != null && game.dad.curCharacter == 'zramirez-kb';
+			saw.frames = Paths.getSparrowAtlas(zramirez ? 'hazard/qt-port/attackv6_zramirez' : 'hazard/qt-port/attackv6');
+		}
+		if (saw.frames != null)
 		{
 			saw.scale.set(1.15, 1.15);
-			saw.antialiasing = aa;
+			saw.updateHitbox();
+			saw.antialiasing = ClientPrefs.data.antialiasing;
 			saw.animation.addByPrefix('fire', 'kb_attack_animation_fire', 24, false);
 			saw.animation.addByPrefix('prepare', 'kb_attack_animation_prepare', 24, false);
 		}
-		saw.alpha = 0.001;
 		saw.visible = false;
 
-		// --- Viñeta (solo con luces intermitentes activadas) ---
 		if (ClientPrefs.data.flashing)
 		{
-			var vigGraphic:FlxGraphic = Paths.image('hazard/inhuman-port/alert-vignette');
-			if (vigGraphic != null)
+			var graphic:FlxGraphic = Paths.image('hazard/inhuman-port/alert-vignette');
+			if (graphic != null)
 			{
-				vignette = new FlxSprite().loadGraphic(vigGraphic);
-				vignette.antialiasing = aa;
+				vignette = new FlxSprite().loadGraphic(graphic);
+				vignette.antialiasing = ClientPrefs.data.antialiasing;
 				vignette.cameras = [game.camOther];
-				vignette.alpha = 0.001;
+				vignette.alpha = 0;
 			}
 		}
 
-		// Precarga: así no hay tirones la primera vez que suena cada efecto.
-		for (snd in ALERT_SOUNDS.concat(ATTACK_SOUNDS))
-			Paths.sound(snd);
+		// Precarga para evitar tirones
+		for (i in 0...6)
+		{
+			Paths.sound(pickSound(ALERT_SOUNDS[i]));
+			Paths.sound(pickSound(ATTACK_SOUNDS[i]));
+		}
+		Paths.sound('dodge');
 		Paths.sound('bonk');
 
-		input = new KBTouchDodge(game);
 		game.add(this);
 		game.add(alert);
-		if (!ClientPrefs.data.kbSawVisible)
-			saw.cameras = [];
+		game.add(alert5);
+		game.add(alert6);
 		game.add(saw);
 		if (vignette != null)
 			game.add(vignette);
 	}
 
-	/**
-	 * Límite de golpes elegido en el menú "Sawblade Hits Limit".
-	 * 8 = el doble de golpes que el valor base, 4 = valor base, 0 = instakill.
-	 */
+	function makeAlert(path:String):FlxSprite
+	{
+		var spr:FlxSprite = new FlxSprite(FlxG.width - 770, 205);
+		spr.frames = Paths.getSparrowAtlas(path);
+		if (spr.frames != null)
+		{
+			spr.scale.set(1.5, 1.5);
+			spr.updateHitbox();
+			spr.antialiasing = ClientPrefs.data.antialiasing;
+		}
+		spr.cameras = [game.camHUD];
+		spr.visible = false;
+		return spr;
+	}
+
+	// Usa la ruta del Lua y, si no existe, la que usa KBDodge2
+	static function pickImage(main:String, fallback:String):String
+		return Paths.fileExists('images/$main.png', AssetType.IMAGE) ? main : fallback;
+
+	static function pickSound(key:String):String
+		return Paths.fileExists('sounds/$key.ogg', AssetType.SOUND) ? key : 'hazard/$key';
+
+	function play(key:String, volume:Float):Void
+		FlxG.sound.play(Paths.sound(key), volume);
+
+	/** 8, 4 (base) o 0 (instakill). */
 	public function setHitLimit(limit:Int):Void
 	{
-		if (limit <= 0)
-		{
-			instaKill = true;
-			return;
-		}
-		instaKill = forcedInstaKill;
-		hitLimit = limit;
+		instaKill = forcedInstaKill || limit <= 0;
+		if (limit > 0)
+			hitLimit = limit;
 	}
 
 	override function update(elapsed:Float)
 	{
 		super.update(elapsed);
 
-		if (input.update(true, canDodge && !dodging))
-			bfDodge();
+		if (input.update(true, !dodging))
+			dodge();
 
 		if (vignette != null && vignette.alpha > 0)
-			vignette.alpha = Math.max(0, vignette.alpha - (1.2 * elapsed));
+			vignette.alpha = Math.max(0, vignette.alpha - 1.2 * elapsed);
 
 		bar.update();
 	}
 
-	// ----------------------------------------------------------------------
+	// ------------------------------------------------------------------
 	//  Esquive
-	// ----------------------------------------------------------------------
-	function bfDodge():Void
+	// ------------------------------------------------------------------
+	function dodge():Void
 	{
-		disableNotes();
-		playBFAnim('dodge');
+		dodgeBF();
+		dodgeGF();
+	}
+
+	function dodgeBF():Void
+	{
+		if (dodging)
+			return;
 		dodging = true;
-		canDodge = false;
-		blockedSaw = false;
-		if (dodgeTimer == null)
-			dodgeTimer = new FlxTimer();
-		dodgeTimer.start(dodgeDuration, onDodgeEnd); // start() reinicia si ya estaba activo
-	}
+		play('dodge', 1);
 
-	function onDodgeEnd(_:FlxTimer):Void
-	{
-		if (game.boyfriend != null)
+		if (game.notes != null)
+			for (note in game.notes)
+				if (note.mustPress && note.strumTime - Conductor.songPosition <= dodgeDuration * 1000)
+					note.noAnimation = true;
+
+		playAnim(game.boyfriend, 'dodge');
+		dodgeTimer.start(dodgeDuration, function(_)
 		{
-			game.boyfriend.specialAnim = false;
-			game.boyfriend.dance();
-		}
-		dodging = false;
-
-		var wait:Float = blockedSaw ? dodgeCooldown : Math.max(dodgeCooldown, MISS_COOLDOWN);
-		if (cooldownTimer == null)
-			cooldownTimer = new FlxTimer();
-		cooldownTimer.start(wait, function(_) canDodge = true);
+			dodging = false;
+			release(game.boyfriend);
+		});
 	}
 
-	/** Las notas cercanas no deben pisar la animación de esquive. */
-	function disableNotes():Void
+	function dodgeGF():Void
 	{
-		if (game.notes == null)
+		if (gfDodging || game.gf == null)
 			return;
-		for (note in game.notes)
+		gfDodging = true;
+		playAnim(game.gf, 'dodge');
+		gfTimer.start(dodgeDuration, function(_)
 		{
-			if (note.mustPress && note.strumTime - Conductor.songPosition <= dodgeDuration * 1005)
-				note.noAnimation = true;
-		}
+			gfDodging = false;
+			release(game.gf);
+		});
 	}
 
-	function playBFAnim(name:String):Void
+	function playAnim(char:Character, name:String):Void
 	{
-		var bf = game.boyfriend;
-		if (bf == null || bf.animation.getByName(name) == null)
+		if (char == null || !char.hasAnimation(name))
 			return;
-		bf.playAnim(name, true);
-		bf.specialAnim = true;
+		char.playAnim(name, true);
+		char.specialAnim = true;
 	}
 
-	// ----------------------------------------------------------------------
+	function release(char:Character):Void
+	{
+		if (char == null)
+			return;
+		char.specialAnim = false;
+		char.dance();
+	}
+
+	// ------------------------------------------------------------------
 	//  Eventos
-	// ----------------------------------------------------------------------
+	// ------------------------------------------------------------------
 	public function onEvent(name:String, value1:String, value2:String):Void
 	{
 		switch (name)
 		{
 			case 'KB_Alert':
-				alertSequence(parseType(value1), true);
+				var level:Null<Int> = Std.parseInt(value1 == null ? '' : value1);
+				showAlert(level == null ? 1 : level);
 			case 'KB_AlertDouble':
-				alertSequence(2, true);
+				showAlert(2);
 			case 'KB_AttackPrepare':
-				enableDodgeWindow();
-				alertSequence(1, true);
+				if (value1 != '0')
+					showAlert(1);
 				sawAnim('prepare');
 			case 'KB_AttackFire':
-				attack(parseType(value1), true);
+				attack(attackType(value1));
 			case 'KB_AttackFireDOUBLE':
-				if (value1 == '1')
-					enableDodgeWindow();
-				else
-					attack(2, true);
+				attack(2);
 		}
 	}
 
-	/** El chart avisa de un ataque: se anula la espera para que se pueda esquivar. */
-	function enableDodgeWindow():Void
+	function attackType(value:String):Int
 	{
-		if (cooldownTimer != null)
-			cooldownTimer.cancel();
-		canDodge = true;
-	}
-
-	function parseType(v:String):Int
-	{
-		var t:Null<Int> = (v == null || v == '') ? 1 : Std.parseInt(v);
-		if (t == null)
-			t = 1;
-		return Std.int(Math.max(1, Math.min(4, t)));
-	}
-
-	// ----------------------------------------------------------------------
-	//  Alerta
-	// ----------------------------------------------------------------------
-	function alertSequence(type:Int, sound:Bool):Void
-	{
-		if (sound)
-			FlxG.sound.play(Paths.sound(ALERT_SOUNDS[type - 1]), ClientPrefs.data.kbAlertVolume);
-		alertAnim(ALERT_ANIMS[type - 1]);
-	}
-
-	function alertAnim(anim:String):Void
-	{
-		var flashAlpha:Float = 0.5;
-		var ox:Float = 0;
-		var oy:Float = 0;
-
-		switch (anim)
+		return switch (value == null ? '' : StringTools.trim(value).toLowerCase())
 		{
-			case 'alertQUAD':
-				ox = 152;
-				oy = 38;
-				flashAlpha = 0.6;
-			case 'alertTRIPLE':
-				ox = 150;
-				oy = 56;
-				flashAlpha = 0.5875;
-			case 'alertDOUBLE':
-				ox = 70;
-				oy = 5;
+			case '2' | 'double': 2;
+			case '3' | 'triple': 3;
+			case '4' | 'quadruple' | 'quad': 4;
+			case '5' | 'quintuple': 5;
+			case '6' | 'sixtuple': 6;
+			default: 1;
 		}
+	}
 
-		if (alert.frames != null)
+	function showAlert(level:Int):Void
+	{
+		level = Std.int(Math.max(1, Math.min(6, level)));
+		alert.visible = alert5.visible = alert6.visible = false;
+		play(pickSound(ALERT_SOUNDS[level - 1]), ClientPrefs.data.kbAlertVolume);
+
+		var target:FlxSprite = level == 5 ? alert5 : (level == 6 ? alert6 : alert);
+		if (ClientPrefs.data.kbAlertVisible && target.frames != null)
 		{
-			alert.visible = true;
-			alert.alpha = 1;
-			alert.offset.set(ox, oy);
-			alert.animation.play(anim, true);
+			target.visible = true;
+			target.offset.set(ALERT_OFFSETS[level - 1][0], ALERT_OFFSETS[level - 1][1]);
+			target.animation.play(Std.string(level), true);
 		}
 
 		if (vignette != null)
-			vignette.alpha = flashAlpha;
+			vignette.alpha = level >= 5 ? 0.75 : 0.5;
 	}
 
-	// ----------------------------------------------------------------------
+	// ------------------------------------------------------------------
 	//  Ataque
-	// ----------------------------------------------------------------------
-	function sawAnim(anim:String):Void
+	// ------------------------------------------------------------------
+	function sawAnim(name:String):Void
 	{
-		if (!ClientPrefs.data.kbSawVisible || saw.frames == null)
+		if (saw.frames == null)
 			return;
 		saw.visible = true;
-		saw.alpha = 1;
-		saw.offset.set(anim == 'fire' ? 1600 : (anim == 'prepare' ? -333 : 0), 0);
-		saw.animation.play(anim, true);
+		saw.offset.x = name == 'fire' ? 1600 : -333;
+		saw.animation.play(name, true);
 	}
 
-	function attack(type:Int, sound:Bool):Void
+	function attack(type:Int):Void
 	{
-		game.camGame.shake(0.001675, 0.5);
-		game.camHUD.shake(0.001675, 0.5);
-
-		if (sound)
-			FlxG.sound.play(Paths.sound(ATTACK_SOUNDS[type - 1]), 0.765 * ClientPrefs.data.kbSawVolume);
-
+		game.camGame.shake(0.0017, 0.5);
+		game.camHUD.shake(0.0017, 0.5);
+		play(pickSound(ATTACK_SOUNDS[type - 1]), 0.765 * ClientPrefs.data.kbSawVolume);
 		sawAnim('fire');
-
-		if (hitTimer == null)
-			hitTimer = new FlxTimer();
-		hitTimer.start(0.1, onHitTimer);
+		hitTimer.start(0.1, function(_) checkHit());
 
 		if (game.cpuControlled)
-			bfDodge();
+			dodge();
 	}
-
-	function onHitTimer(_:FlxTimer):Void
-		checkHit();
 
 	function checkHit():Void
 	{
-		if (dodging)
-			blockedSaw = true;
 		if (dodging || game.cpuControlled || game.isDead)
 			return;
 
-		playBFAnim('hurt');
+		playAnim(game.boyfriend, 'hurt');
+		playAnim(game.gf, 'shocked');
 
 		if (instaKill)
 		{
-			game.boyfriend.stunned = true;
-			game.health = -0.045;
 			sawGameOver = true;
+			game.health = -0.5;
 			return;
 		}
 
 		if (bar.hit(hitLimit))
-			FlxG.sound.play(Paths.sound('bonk'), ClientPrefs.data.kbSawVolume);
-		else
+			play('bonk', ClientPrefs.data.kbSawVolume);
+		else if (!game.practiceMode)
 			sawGameOver = true;
+	}
+
+	/** GameOverSubstate lo llama en create(): muestra la sierra de muerte. */
+	public function onGameOverStart(sub:GameOverSubstate):Void
+	{
+		if (!sawGameOver || !ClientPrefs.data.kbSawVisible || sawKill != null)
+			return;
+
+		var frames = Paths.getSparrowAtlas('hazard/qt-port/sawkillanimation2');
+		if (frames == null)
+			return;
+
+		// El Game Over recoloca a BF: la sierra se mueve lo mismo que él
+		var dx:Float = sub.boyfriend.x - game.boyfriend.x;
+		var dy:Float = sub.boyfriend.y - game.boyfriend.y;
+
+		sawKill = new FlxSprite(-1715 + dx, 500 + dy);
+		sawKill.frames = frames;
+		sawKill.antialiasing = ClientPrefs.data.antialiasing;
+		sawKill.animation.addByPrefix('moving', 'kb_attack_animation_kill_moving', 24, true);
+		sawKill.animation.play('moving');
+		sub.add(sawKill);
 	}
 
 	override function destroy()
 	{
-		if (dodgeTimer != null)
-			dodgeTimer.cancel();
-		if (cooldownTimer != null)
-			cooldownTimer.cancel();
-		if (hitTimer != null)
-			hitTimer.cancel();
+		dodgeTimer.cancel();
+		gfTimer.cancel();
+		hitTimer.cancel();
 		super.destroy();
 	}
 }
