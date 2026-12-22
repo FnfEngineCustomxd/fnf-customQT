@@ -3,6 +3,7 @@ package objects;
 import backend.ClientPrefs;
 import flixel.FlxBasic;
 import flixel.FlxSprite;
+import flixel.graphics.frames.FlxAtlasFrames;
 import flixel.graphics.FlxGraphic;
 import flixel.util.FlxTimer;
 import openfl.utils.AssetType;
@@ -51,6 +52,15 @@ class KBDodge extends FlxBasic
 	var sawAnchorX:Float = 0;
 	var sawAnchorY:Float = 0;
 
+	// Skins propias
+	var customAlert:FlxAtlasFrames;
+	var customSaw:FlxAtlasFrames;
+	/** La sierra propia usa nombres distintos: se centra en el boyfriend. */
+	var freeSaw:Bool = false;
+	var freeAlert:Bool = false;
+	var alertHide:FlxTimer = new FlxTimer();
+	var sawHide:FlxTimer = new FlxTimer();
+
 	var dodgeTimer:FlxTimer = new FlxTimer();
 	var gfTimer:FlxTimer = new FlxTimer();
 	var hitTimer:FlxTimer = new FlxTimer();
@@ -87,8 +97,19 @@ class KBDodge extends FlxBasic
 		bar = new KBHealthBar(game);
 		input = new KBTouchDodge(game);
 
-		alert = makeAlert('hazard/qt-port/attack_alert_NEW');
-		if (alert.frames != null)
+		customAlert = KBSkins.load(KBSkins.ALERT);
+		alert = makeAlert('hazard/qt-port/attack_alert_NEW', customAlert);
+		if (customAlert != null)
+		{
+			freeAlert = !KBSkins.isOriginalLayout(customAlert, KBSkins.ALERT);
+			KBSkins.addAlertAnims(alert, customAlert, ['1', '2', '3', '4', '5', '6']);
+			if (freeAlert)
+			{
+				KBSkins.fit(alert, 450);
+				KBSkins.placeAlert(alert);
+			}
+		}
+		else if (alert.frames != null)
 		{
 			alert.animation.addByPrefix('1', 'kb_attack_animation_alert-single', 24, false);
 			alert.animation.addByPrefix('2', 'kb_attack_animation_alert-double', 24, false);
@@ -106,6 +127,10 @@ class KBDodge extends FlxBasic
 
 		saw = new FlxSprite(-860, 630);
 		if (ClientPrefs.data.kbSawVisible)
+			customSaw = KBSkins.load(KBSkins.SAW);
+		if (customSaw != null)
+			saw.frames = customSaw;
+		else if (ClientPrefs.data.kbSawVisible)
 		{
 			var zramirez:Bool = game.dad != null && game.dad.curCharacter == 'zramirez-kb';
 			saw.frames = Paths.getSparrowAtlas(zramirez ? 'hazard/qt-port/attackv6_zramirez' : 'hazard/qt-port/attackv6');
@@ -114,8 +139,18 @@ class KBDodge extends FlxBasic
 		{
 			saw.scale.set(1.15, 1.15);
 			saw.antialiasing = ClientPrefs.data.antialiasing;
-			saw.animation.addByPrefix('fire', 'kb_attack_animation_fire', 24, false);
-			saw.animation.addByPrefix('prepare', 'kb_attack_animation_prepare', 24, false);
+			if (customSaw != null)
+			{
+				KBSkins.addSawAnims(saw, customSaw);
+				freeSaw = !KBSkins.isOriginalLayout(customSaw, KBSkins.SAW);
+				if (freeSaw)
+					KBSkins.fit(saw, 700);
+			}
+			else
+			{
+				saw.animation.addByPrefix('fire', 'kb_attack_animation_fire', 24, false);
+				saw.animation.addByPrefix('prepare', 'kb_attack_animation_prepare', 24, false);
+			}
 		}
 		saw.visible = false;
 
@@ -147,10 +182,10 @@ class KBDodge extends FlxBasic
 			game.add(vignette);
 	}
 
-	function makeAlert(path:String):FlxSprite
+	function makeAlert(path:String, ?custom:FlxAtlasFrames):FlxSprite
 	{
 		var spr:FlxSprite = new FlxSprite(FlxG.width - 770 + ClientPrefs.data.kbAlertX, 205 + ClientPrefs.data.kbAlertY);
-		spr.frames = Paths.getSparrowAtlas(path);
+		spr.frames = custom != null ? custom : Paths.getSparrowAtlas(path);
 		if (spr.frames != null)
 		{
 			spr.scale.set(1.5, 1.5);
@@ -317,12 +352,15 @@ class KBDodge extends FlxBasic
 		alert.visible = alert5.visible = alert6.visible = false;
 		playSnd(customSound == '' ? ALERT_SOUNDS[level - 1] : 'hazard/' + customSound);
 
-		var target:FlxSprite = level == 5 ? alert5 : (level == 6 ? alert6 : alert);
+		var target:FlxSprite = customAlert != null ? alert : (level == 5 ? alert5 : (level == 6 ? alert6 : alert));
 		if (ClientPrefs.data.kbAlertVisible && target.frames != null)
 		{
 			target.visible = true;
-			target.offset.set(ALERT_OFFSETS[level - 1][0], ALERT_OFFSETS[level - 1][1]);
+			if (!freeAlert)
+				target.offset.set(ALERT_OFFSETS[level - 1][0], ALERT_OFFSETS[level - 1][1]);
 			target.animation.play(Std.string(level), true);
+			if (customAlert != null)
+				alertHide.start(KBSkins.showTime(target, 0.6) / game.playbackRate, function(_) target.visible = false);
 		}
 
 		if (vignette != null)
@@ -343,6 +381,14 @@ class KBDodge extends FlxBasic
 
 	function updateSawPosition():Void
 	{
+		if (freeSaw)
+		{
+			var bf = game.boyfriend;
+			if (bf != null)
+				saw.setPosition(bf.x + (bf.width - saw.width) / 2 + ClientPrefs.data.kbSawX / game.defaultCamZoom,
+					bf.y + (bf.height - saw.height) / 2 + ClientPrefs.data.kbSawY / game.defaultCamZoom);
+			return;
+		}
 		var preparing:Bool = sawState == 'prepare';
 		// El ajuste del jugador está en píxeles de pantalla: se pasa a unidades del escenario
 		saw.x = sawAnchorX + (preparing ? -78 : 0) + ClientPrefs.data.kbSawX / game.defaultCamZoom;
@@ -360,6 +406,9 @@ class KBDodge extends FlxBasic
 		updateSawPosition();
 		saw.visible = true;
 		saw.animation.play(name, true);
+		sawHide.cancel();
+		if (customSaw != null && name == 'fire')
+			sawHide.start(KBSkins.showTime(saw, 0.45) / game.playbackRate, function(_) saw.visible = false);
 	}
 
 	function attack(type:Int):Void
@@ -402,6 +451,34 @@ class KBDodge extends FlxBasic
 		if (!sawGameOver || !ClientPrefs.data.kbSawVisible || sawKill != null)
 			return;
 
+		// Skin propia: usa su animación "kill" (o "fire" si el diseño es propio y no tiene)
+		var custom:FlxAtlasFrames = KBSkins.load(KBSkins.SAW);
+		if (custom != null)
+		{
+			var spr:FlxSprite = new FlxSprite();
+			spr.frames = custom;
+			KBSkins.addSawAnims(spr, custom);
+			var hasKill:Bool = spr.animation.getByName('kill') != null;
+			if (!KBSkins.isOriginalLayout(custom, KBSkins.SAW))
+			{
+				KBSkins.fit(spr, 700);
+				var bf = sub.boyfriend;
+				spr.setPosition(bf.x + (bf.width - spr.width) / 2 + ClientPrefs.data.kbSawX / game.defaultCamZoom,
+					bf.y + (bf.height - spr.height) / 2 + ClientPrefs.data.kbSawY / game.defaultCamZoom);
+				spr.antialiasing = ClientPrefs.data.antialiasing;
+				if (hasKill)
+					spr.animation.play('kill');
+				else
+				{
+					spr.animation.getByName('fire').looped = true;
+					spr.animation.play('fire');
+				}
+				sawKill = spr;
+				sub.add(sawKill);
+				return;
+			}
+		}
+
 		var frames = Paths.getSparrowAtlas('hazard/qt-port/sawkillanimation2');
 		if (frames == null)
 			return;
@@ -423,6 +500,8 @@ class KBDodge extends FlxBasic
 		dodgeTimer.cancel();
 		gfTimer.cancel();
 		hitTimer.cancel();
+		alertHide.cancel();
+		sawHide.cancel();
 		super.destroy();
 	}
 }

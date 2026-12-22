@@ -62,6 +62,8 @@ import states.InitState;
 	public var kbAlertVisible:Bool = true;
 	public var kbSawVisible:Bool = true;
 	public var kbDodgeSound:Bool = false;
+	public var kbAlertSkin:String = 'Default';
+	public var kbSawSkin:String = 'Default';
 	public var kbAlertX:Float = 0; // ajustes del editor de posiciones (píxeles de pantalla)
 	public var kbAlertY:Float = 0;
 	public var kbSawX:Float = 0;

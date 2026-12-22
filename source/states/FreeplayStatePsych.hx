@@ -220,12 +220,16 @@ class FreeplayStatePsych extends MusicBeatState
 		changeSelection();
 		updateTexts();
 
+		super.create();
+
+		// Después de super.create(): ahí se reinician las cámaras y se borraba la de los botones.
+		// Al volver de una canción no hay transición que los vuelva a crear.
+		controls.isInSubstate = false; // la pantalla de resultados lo deja en true
 		addTouchPad('LEFT_FULL', 'A_B_C_X_Y_F');
 		addTouchPadCamera();
 		if (touchPad != null)
 			touchPad.updateTrackedButtons();
 		freeplayTouchInputBlockTime = 0.12;
-		super.create();
 
 		#if (MODS_ALLOWED && sys && !mobile)
 		FlxG.stage.window.onDropFile.add(onDropFile);

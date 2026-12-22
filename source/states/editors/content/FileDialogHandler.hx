@@ -69,7 +69,8 @@ class FileDialogHandler extends FlxBasic
 		removeEvents();
 		_currentEvent = onLoadComplete;
 		_fileRef.addEventListener(#if desktop Event.SELECT #else Event.COMPLETE #end, _currentEvent);
-		_fileRef.browseEx(OPEN, defaultName, title, filter);
+		// En plataformas sin explorador (Android) no llega ningún evento: hay que liberar el diálogo
+		if(!_fileRef.browseEx(OPEN, defaultName, title, filter)) onErrorFn(null);
 	}
 
 	public function openDirectory(?title:String = null, ?onComplete:Void->Void, ?onCancel:Void->Void, ?onError:Void->Void)
@@ -85,7 +86,7 @@ class FileDialogHandler extends FlxBasic
 		removeEvents();
 		_currentEvent = onLoadDirectoryComplete;
 		_fileRef.addEventListener(#if desktop Event.SELECT #else Event.COMPLETE #end, _currentEvent);
-		_fileRef.browseEx(OPEN_DIRECTORY, null, title);
+		if(!_fileRef.browseEx(OPEN_DIRECTORY, null, title)) onErrorFn(null);
 	}
 
 	public var data:String;
@@ -135,7 +136,7 @@ class FileDialogHandler extends FlxBasic
 	{
 		removeEvents();
 		this.completed = true;
-		if(onCancel != null) onError();
+		if(onCancel != null) onCancel();
 	}
 
 	function onErrorFn(_)

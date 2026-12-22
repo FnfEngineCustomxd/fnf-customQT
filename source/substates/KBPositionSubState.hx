@@ -4,143 +4,192 @@ import flixel.FlxSprite;
 import flixel.math.FlxPoint;
 import flixel.text.FlxText;
 import flixel.util.FlxColor;
+import objects.KBSkins;
 
 /**
- * Editor de posiciones de las alertas y sierras KB: se arrastran con el dedo o el ratón.
- * Con teclado: flechas mueven el elemento elegido y ACCEPT cambia de elemento.
+ * Editor de posición de las alertas O de las sierras KB.
+ * Se arrastra desde cualquier parte de la pantalla, o se usan los botones / flechas.
+ * SAVE (o ACCEPT) guarda; CANCEL (o BACK) deja la posición como estaba.
  * La vista de la sierra es un marcador: su posición real depende del boyfriend de cada canción.
  */
 class KBPositionSubState extends MusicBeatSubstate
 {
-	var alert:FlxSprite;
-	var saw:FlxSprite;
-	var resetButton:FlxSprite;
-	var saveButton:FlxSprite;
+	var moveSaw:Bool;
+	var preview:FlxSprite;
 	var info:FlxText;
+	var buttons:Array<{bg:FlxSprite, action:String}> = [];
 
-	var sawSelected:Bool = false;
+	var startX:Float;
+	var startY:Float;
+	var freeAlert:Bool = false;
 	var dragging:Bool = false;
 	var lastX:Float = 0;
 	var lastY:Float = 0;
+	var holdTime:Float = 0;
+	var wait:Int = 5; // ignora el toque que abrió el menú
+
+	public function new(moveSaw:Bool)
+	{
+		super();
+		this.moveSaw = moveSaw;
+		startX = moveSaw ? ClientPrefs.data.kbSawX : ClientPrefs.data.kbAlertX;
+		startY = moveSaw ? ClientPrefs.data.kbSawY : ClientPrefs.data.kbAlertY;
+	}
 
 	override function create()
 	{
 		super.create();
+		add(new FlxSprite().makeGraphic(FlxG.width, FlxG.height, 0xFF101018));
 
-		var bg:FlxSprite = new FlxSprite().makeGraphic(FlxG.width, FlxG.height, 0xFF101018);
-		add(bg);
-
-		// Misma posición base que KBDodge
-		alert = new FlxSprite(FlxG.width - 770, 205);
-		alert.frames = Paths.getSparrowAtlas('hazard/qt-port/attack_alert_NEW');
-		if (alert.frames != null)
-		{
-			alert.scale.set(1.5, 1.5);
-			alert.updateHitbox();
-			alert.offset.set(0, 0);
-			alert.animation.addByPrefix('1', 'kb_attack_animation_alert-single', 24, false);
-			alert.animation.play('1');
-			alert.animation.pause();
-		}
+		preview = new FlxSprite();
+		if (moveSaw)
+			makeSaw();
 		else
-			alert.makeGraphic(250, 200, FlxColor.RED);
-		add(alert);
-
-		saw = new FlxSprite();
-		var graphic = Paths.image('hazard/Sawblade_4_Hits');
-		if (graphic != null)
-		{
-			saw.loadGraphic(graphic);
-			saw.setGraphicSize(180, 180);
-			saw.updateHitbox();
-		}
-		else
-			saw.makeGraphic(180, 180, FlxColor.GRAY);
-		add(saw);
+			makeAlert();
+		add(preview);
 
 		info = makeText(0, 30, FlxG.width, 28);
-		add(info);
 
-		resetButton = makeButton(30, FlxG.height - 90, 0xFFB02020, 'RESET');
-		saveButton = makeButton(FlxG.width - 250, FlxG.height - 90, 0xFF208030, 'SAVE & EXIT');
+		makeButton(130, FlxG.height - 210, 0xFF2040A0, 'UP');
+		makeButton(30, FlxG.height - 140, 0xFF2040A0, 'LEFT');
+		makeButton(230, FlxG.height - 140, 0xFF2040A0, 'RIGHT');
+		makeButton(130, FlxG.height - 70, 0xFF2040A0, 'DOWN');
+		makeButton(FlxG.width - 630, FlxG.height - 70, 0xFFB02020, 'RESET');
+		makeButton(FlxG.width - 420, FlxG.height - 70, 0xFF606060, 'CANCEL');
+		makeButton(FlxG.width - 210, FlxG.height - 70, 0xFF208030, 'SAVE');
 
 		refresh();
 		cameras = [FlxG.cameras.list[FlxG.cameras.list.length - 1]];
+	}
+
+	function makeAlert():Void
+	{
+		var custom = KBSkins.load(KBSkins.ALERT);
+		freeAlert = custom != null && !KBSkins.isOriginalLayout(custom, KBSkins.ALERT);
+		preview.frames = custom != null ? custom : Paths.getSparrowAtlas('hazard/qt-port/attack_alert_NEW');
+		if (freeAlert)
+		{
+			KBSkins.addAlertAnims(preview, custom, ['1', '2', '3', '4', '5', '6']);
+			preview.animation.play('1');
+			preview.animation.pause();
+			KBSkins.fit(preview, 450);
+		}
+		else if (preview.frames != null)
+		{
+			preview.scale.set(1.5, 1.5);
+			preview.updateHitbox();
+			preview.offset.set(0, 0);
+			preview.animation.addByPrefix('1', 'kb_attack_animation_alert-single', 24, false);
+			preview.animation.play('1');
+			preview.animation.pause();
+		}
+		else
+			preview.makeGraphic(250, 200, FlxColor.RED);
+	}
+
+	function makeSaw():Void
+	{
+		var custom = KBSkins.load(KBSkins.SAW);
+		var graphic = Paths.image('hazard/Sawblade_4_Hits');
+		if (custom != null)
+		{
+			preview.frames = custom;
+			KBSkins.addSawAnims(preview, custom);
+			preview.animation.play('fire');
+			preview.animation.pause();
+			KBSkins.fit(preview, 220);
+		}
+		else if (graphic != null)
+		{
+			preview.loadGraphic(graphic);
+			preview.setGraphicSize(180, 180);
+			preview.updateHitbox();
+		}
+		else
+			preview.makeGraphic(180, 180, FlxColor.GRAY);
 	}
 
 	function makeText(x:Float, y:Float, width:Float, size:Int):FlxText
 	{
 		var text:FlxText = new FlxText(x, y, width, '', size);
 		text.setFormat(Paths.font('vcr.ttf'), size, FlxColor.WHITE, CENTER);
+		add(text);
 		return text;
 	}
 
-	function makeButton(x:Float, y:Float, color:FlxColor, label:String):FlxSprite
+	function makeButton(x:Float, y:Float, color:FlxColor, label:String):Void
 	{
-		var button:FlxSprite = new FlxSprite(x, y).makeGraphic(220, 60, color);
-		add(button);
-		var text:FlxText = makeText(x, y + 17, 220, 24);
-		text.text = label;
-		add(text);
-		return button;
+		var bg:FlxSprite = new FlxSprite(x, y).makeGraphic(190, 60, color);
+		add(bg);
+		makeText(x, y + 17, 190, 24).text = label;
+		buttons.push({bg: bg, action: label});
 	}
 
 	function refresh():Void
 	{
-		alert.setPosition(FlxG.width - 770 + ClientPrefs.data.kbAlertX, 205 + ClientPrefs.data.kbAlertY);
-		saw.setPosition(FlxG.width * 0.65 + ClientPrefs.data.kbSawX, FlxG.height * 0.55 + ClientPrefs.data.kbSawY);
-		alert.alpha = sawSelected ? 0.5 : 1;
-		saw.alpha = sawSelected ? 1 : 0.5;
-		info.text = 'Drag the alert or the sawblade\n'
-			+ 'Alert: ${Std.int(ClientPrefs.data.kbAlertX)}, ${Std.int(ClientPrefs.data.kbAlertY)}'
-			+ '   Saw: ${Std.int(ClientPrefs.data.kbSawX)}, ${Std.int(ClientPrefs.data.kbSawY)}';
+		var x:Float = moveSaw ? ClientPrefs.data.kbSawX : ClientPrefs.data.kbAlertX;
+		var y:Float = moveSaw ? ClientPrefs.data.kbSawY : ClientPrefs.data.kbAlertY;
+
+		if (moveSaw)
+			preview.setPosition(FlxG.width * 0.65 + x, FlxG.height * 0.4 + y);
+		else if (freeAlert)
+			KBSkins.placeAlert(preview);
+		else
+			preview.setPosition(FlxG.width - 770 + x, 205 + y);
+
+		info.text = (moveSaw ? 'MOVE SAWBLADES' : 'MOVE ALERTS') + '\nDrag anywhere or use the buttons.\nX: ${Std.int(x)}   Y: ${Std.int(y)}';
 	}
 
-	function move(dx:Float, dy:Float):Void
+	function setOffsets(x:Float, y:Float):Void
 	{
-		if (sawSelected)
+		if (moveSaw)
 		{
-			ClientPrefs.data.kbSawX += dx;
-			ClientPrefs.data.kbSawY += dy;
+			ClientPrefs.data.kbSawX = x;
+			ClientPrefs.data.kbSawY = y;
 		}
 		else
 		{
-			ClientPrefs.data.kbAlertX += dx;
-			ClientPrefs.data.kbAlertY += dy;
+			ClientPrefs.data.kbAlertX = x;
+			ClientPrefs.data.kbAlertY = y;
 		}
 		refresh();
 	}
 
-	function inside(sprite:FlxSprite, p:FlxPoint):Bool
+	function move(dx:Float, dy:Float):Void
 	{
-		// Área dibujada: el escalado crece desde el centro
-		var w:Float = sprite.frameWidth * sprite.scale.x;
-		var h:Float = sprite.frameHeight * sprite.scale.y;
-		var left:Float = sprite.x - sprite.offset.x + sprite.origin.x * (1 - sprite.scale.x);
-		var top:Float = sprite.y - sprite.offset.y + sprite.origin.y * (1 - sprite.scale.y);
-		return p.x >= left && p.x <= left + w && p.y >= top && p.y <= top + h;
+		if (moveSaw)
+			setOffsets(ClientPrefs.data.kbSawX + dx, ClientPrefs.data.kbSawY + dy);
+		else
+			setOffsets(ClientPrefs.data.kbAlertX + dx, ClientPrefs.data.kbAlertY + dy);
 	}
 
-	function exit():Void
+	function exit(save:Bool):Void
 	{
+		if (!save)
+			setOffsets(startX, startY);
 		ClientPrefs.saveSettings();
-		FlxG.sound.play(Paths.sound('cancelMenu'));
+		FlxG.sound.play(Paths.sound(save ? 'confirmMenu' : 'cancelMenu'));
 		close();
 	}
 
 	override function update(elapsed:Float)
 	{
 		super.update(elapsed);
+		if (wait > 0)
+		{
+			wait--;
+			return;
+		}
 
 		if (controls.BACK)
 		{
-			exit();
+			exit(false);
 			return;
 		}
-		if (controls.ACCEPT && FlxG.keys.justPressed.ENTER)
+		if (controls.ACCEPT)
 		{
-			sawSelected = !sawSelected;
-			refresh();
+			exit(true);
+			return;
 		}
 		if (controls.UI_LEFT_P)
 			move(-10, 0);
@@ -165,31 +214,42 @@ class KBPositionSubState extends MusicBeatSubstate
 			}
 		#end
 
-		if (justPressed)
+		var action:String = null;
+		if (pressed)
+			for (button in buttons)
+				if (p.x >= button.bg.x && p.x <= button.bg.x + button.bg.width && p.y >= button.bg.y && p.y <= button.bg.y + button.bg.height)
+					action = button.action;
+
+		if (!pressed)
 		{
-			if (inside(saveButton, p))
-				exit();
-			else if (inside(resetButton, p))
-			{
-				ClientPrefs.data.kbAlertX = ClientPrefs.data.kbAlertY = 0;
-				ClientPrefs.data.kbSawX = ClientPrefs.data.kbSawY = 0;
-				dragging = false;
-				refresh();
-			}
-			else if (inside(saw, p) || inside(alert, p))
-			{
-				sawSelected = inside(saw, p);
-				dragging = true;
-				lastX = p.x;
-				lastY = p.y;
-				refresh();
-			}
-		}
-		else if (!pressed)
 			dragging = false;
+			holdTime = 0;
+		}
 		else if (dragging)
 		{
 			move(p.x - lastX, p.y - lastY);
+			lastX = p.x;
+			lastY = p.y;
+		}
+		else if (action != null)
+		{
+			// Un toque mueve 10 px; mantener pulsado repite
+			holdTime += elapsed;
+			var step:Float = justPressed ? 10 : (holdTime > 0.4 ? 300 * elapsed : 0);
+			switch (action)
+			{
+				case 'LEFT': move(-step, 0);
+				case 'RIGHT': move(step, 0);
+				case 'UP': move(0, -step);
+				case 'DOWN': move(0, step);
+				case 'RESET': if (justPressed) setOffsets(0, 0);
+				case 'CANCEL': if (justPressed) exit(false);
+				case 'SAVE': if (justPressed) exit(true);
+			}
+		}
+		else if (justPressed)
+		{
+			dragging = true;
 			lastX = p.x;
 			lastY = p.y;
 		}

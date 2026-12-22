@@ -1,6 +1,7 @@
 package options;
 
 import options.Option;
+import objects.KBSkins;
 
 class KBDodgeSettingsSubState extends BaseOptionsMenu
 {
@@ -63,32 +64,82 @@ class KBDodgeSettingsSubState extends BaseOptionsMenu
 			BOOL);
 		addOption(option);
 
-		super();
+		alertSkin = skinOption('Alert Skin', 'kbAlertSkin', KBSkins.ALERT);
+		sawSkin = skinOption('Sawblade Skin', 'kbSawSkin', KBSkins.SAW);
 
-		positionButton = new flixel.FlxSprite(FlxG.width - 400, 30).makeGraphic(370, 70, 0xFF2040A0);
-		add(positionButton);
-		var label = new flixel.text.FlxText(positionButton.x, positionButton.y + 20, 370, 'MOVE ALERTS / SAWS', 26);
-		label.setFormat(Paths.font('vcr.ttf'), 26, flixel.util.FlxColor.WHITE, CENTER);
-		add(label);
+		moveAlerts = actionOption('Move Alerts', 'Choose where the alerts appear.');
+		moveSaws = actionOption('Move Sawblades', 'Choose where the sawblades appear.');
+
+		super();
 	}
 
-	var positionButton:flixel.FlxSprite;
+	var moveAlerts:Option;
+	var moveSaws:Option;
+	var alertSkin:Option;
+	var sawSkin:Option;
+
+	function skinOption(name:String, variable:String, kind:String):Option
+	{
+		var option:Option = new Option(name, 'LEFT/RIGHT changes the skin.\nACCEPT or tap to import (PNG + XML) or delete.',
+			variable, STRING, skinList(kind));
+		return addOption(option);
+	}
+
+	/** Entrada de menú que solo abre una pantalla (no guarda ningún valor). */
+	function actionOption(name:String, description:String):Option
+	{
+		var option:Option = new Option(name, description, 'kbMenuAction', STRING, ['OPEN']);
+		option.getValue = function():Dynamic return 'OPEN';
+		option.setValue = function(value:Dynamic):Dynamic return value;
+		return addOption(option);
+	}
+
+	function skinList(kind:String):Array<String>
+	{
+		var list:Array<String> = [KBSkins.DEFAULT].concat(KBSkins.list(kind));
+		if (list.indexOf(KBSkins.selected(kind)) == -1)
+			KBSkins.select(kind, KBSkins.DEFAULT);
+		return list;
+	}
+
+	override function onAcceptPress()
+	{
+		if (curOption == alertSkin)
+			openSubState(new substates.KBSkinSubState(KBSkins.ALERT));
+		else if (curOption == sawSkin)
+			openSubState(new substates.KBSkinSubState(KBSkins.SAW));
+		else if (curOption == moveAlerts)
+			openSubState(new substates.KBPositionSubState(false));
+		else if (curOption == moveSaws)
+			openSubState(new substates.KBPositionSubState(true));
+		else
+			super.onAcceptPress();
+	}
+
+	override function closeSubState()
+	{
+		super.closeSubState();
+		// La subpantalla se queda como "instancia actual": sin esto el pad táctil deja de responder
+		MusicBeatSubstate.instance = this;
+		nextAccept = 5;
+		for (option in [alertSkin, sawSkin])
+		{
+			option.options = skinList(option == alertSkin ? KBSkins.ALERT : KBSkins.SAW);
+			option.curOption = option.options.indexOf(option.getValue());
+			updateTextFrom(option);
+		}
+	}
 
 	override function update(elapsed:Float)
 	{
 		super.update(elapsed);
 
-		var open:Bool = FlxG.keys.justPressed.P;
-		if (FlxG.mouse.justPressed && FlxG.mouse.overlaps(positionButton, camera))
-			open = true;
-		#if FLX_TOUCH
-		for (touch in FlxG.touches.list)
-			if (touch.justPressed && touch.overlaps(positionButton, camera))
-				open = true;
-		#end
-
-		if (open)
-			openSubState(new substates.KBPositionSubState());
+		if (nextAccept <= 0 && subState == null && (curOption == alertSkin || curOption == sawSkin || curOption == moveAlerts || curOption == moveSaws)
+			&& controls.ACCEPT)
+		{
+			onAcceptPress();
+			return;
+		}
 	}
 
 	// Las dos versiones de KB Dodge son excluyentes: al activar una se apaga la otra.
