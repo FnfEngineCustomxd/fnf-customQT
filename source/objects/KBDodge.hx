@@ -43,6 +43,7 @@ class KBDodge extends FlxBasic
 	var alert6:FlxSprite;
 	var saw:FlxSprite;
 	var vignette:FlxSprite;
+	var fx:KBEffects;
 
 	// La sierra sigue al boyfriend mientras dura su animación.
 	var sawFollow:Bool = false;
@@ -94,6 +95,7 @@ class KBDodge extends FlxBasic
 
 		bar = new KBHealthBar(game);
 		input = new KBTouchDodge(game);
+		fx = new KBEffects(game);
 
 		customAlert = KBSkins.load(KBSkins.ALERT);
 		alert = makeAlert('hazard/qt-port/attack_alert_NEW', customAlert);
@@ -154,14 +156,7 @@ class KBDodge extends FlxBasic
 
 		if (ClientPrefs.data.flashing)
 		{
-			var graphic:FlxGraphic = Paths.image('hazard/inhuman-port/alert-vignette');
-			if (graphic != null)
-			{
-				vignette = new FlxSprite().loadGraphic(graphic);
-				vignette.antialiasing = ClientPrefs.data.antialiasing;
-				vignette.cameras = [game.camOther];
-				vignette.alpha = 0;
-			}
+			vignette = KBEffects.makeVignette(game.camOther);
 		}
 
 		// Precarga para evitar tirones
@@ -238,6 +233,7 @@ class KBDodge extends FlxBasic
 		}
 
 		bar.update();
+		fx.update(elapsed);
 	}
 
 	// ------------------------------------------------------------------
@@ -368,6 +364,8 @@ class KBDodge extends FlxBasic
 
 		if (vignette != null)
 			vignette.alpha = level >= 5 ? 0.75 : 0.5;
+		fx.matchColor(vignette, target);
+		fx.pulse(0.7);
 	}
 
 	// ------------------------------------------------------------------
@@ -416,6 +414,7 @@ class KBDodge extends FlxBasic
 
 	function attack(type:Int):Void
 	{
+		fx.pulse(1, 1);
 		game.camGame.shake(0.001675, 0.5);
 		game.camHUD.shake(0.001675, 0.5);
 		playSnd(ATTACK_SOUNDS[type - 1], 0.65);
@@ -450,6 +449,8 @@ class KBDodge extends FlxBasic
 
 	override function destroy()
 	{
+		if (fx != null)
+			fx.destroy();
 		dodgeTimer.cancel();
 		gfTimer.cancel();
 		hitTimer.cancel();

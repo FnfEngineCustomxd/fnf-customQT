@@ -14,7 +14,7 @@ import flixel.graphics.FlxGraphic;
  *
  * Diferencias con KBDodge (versión 1):
  *  - Hay que activar el esquive con el evento "EnableDodge" (como en el Lua original).
- *  - Esquive con cooldown (dodgeCooldown) y duraciones configurables por evento.
+ *  - Esquive sin cooldown (igual que KBDodge) y duraciones configurables por evento.
  *  - Usa la misma barra de vida de KB que la versión 1 (KBHealthBar).
  *  - Capa de glitch ("layer") que se vuelve más opaca con cada golpe.
  *  - Alertas quíntuple y séxtuple, y la sierra sigue al boyfriend.
@@ -70,6 +70,7 @@ class KBDodge2 extends FlxBasic
 	var alert6:FlxSprite;
 	var saw:FlxSprite;
 	var vignette:FlxSprite;
+	var fx:KBEffects;
 	var layer:FlxSprite;
 	var troll:FlxSprite;
 
@@ -229,16 +230,7 @@ class KBDodge2 extends FlxBasic
 		// --- Viñeta (solo con luces intermitentes activadas) ---
 		if (ClientPrefs.data.flashing)
 		{
-			var vigGraphic:FlxGraphic = Paths.image('hazard/inhuman-port/alert-vignette');
-			if (vigGraphic != null)
-			{
-				vignette = new FlxSprite().loadGraphic(vigGraphic);
-				vignette.setGraphicSize(FlxG.width, FlxG.height);
-				vignette.updateHitbox();
-				vignette.antialiasing = aa;
-				vignette.cameras = [game.camOther];
-				vignette.alpha = 0;
-			}
+			vignette = KBEffects.makeVignette(game.camOther);
 		}
 
 		// --- Capa de glitch que sube con cada golpe (no existe en KBDodge: conserva su ruta original) ---
@@ -283,6 +275,7 @@ class KBDodge2 extends FlxBasic
 
 		bar = new KBHealthBar(game);
 		input = new KBTouchDodge(game);
+		fx = new KBEffects(game);
 		game.add(this);
 		game.add(alert);
 		game.add(alert5);
@@ -310,7 +303,7 @@ class KBDodge2 extends FlxBasic
 			dodgeEnabled = false;
 
 		// Siempre se puede esquivar, igual que en KBDodge
-		if (input.update(true, game.sawImmune || (canDodge && !dodging)))
+		if (input.update(true, !dodging || game.sawImmune))
 			bfDodge();
 
 		if (autoPrepareBeats.length > 0)
@@ -340,6 +333,7 @@ class KBDodge2 extends FlxBasic
 		}
 
 		bar.update();
+		fx.update(elapsed);
 	}
 
 	/** Otros scripts / eventos pueden pedir un "prepare" automático en un beat concreto. */
@@ -373,7 +367,7 @@ class KBDodge2 extends FlxBasic
 	// ----------------------------------------------------------------------
 	function bfDodge():Void
 	{
-		if (!canDodge && !game.sawImmune)
+		if (dodging && !game.sawImmune)
 			return;
 
 		disableNotes();
@@ -398,13 +392,6 @@ class KBDodge2 extends FlxBasic
 			game.boyfriend.dance();
 		}
 		dodging = false;
-
-		if (cooldownTimer == null)
-			cooldownTimer = new FlxTimer();
-		var wait:Float = blockedSaw ? dodgeCooldown : Math.max(dodgeCooldown, MISS_COOLDOWN / game.playbackRate);
-		if (assist.enabled)
-			wait = dodgeCooldown * 0.5; // sin castigo por esquivar al aire
-		cooldownTimer.start(wait, onCooldownEnd);
 	}
 
 	function onCooldownEnd(_:FlxTimer):Void
@@ -624,6 +611,8 @@ class KBDodge2 extends FlxBasic
 
 		if (vignette != null)
 			vignette.alpha = flashAlpha;
+		fx.matchColor(vignette, target);
+		fx.pulse(0.7);
 	}
 
 	// ----------------------------------------------------------------------
@@ -681,6 +670,7 @@ class KBDodge2 extends FlxBasic
 
 	function kbAttack(type:Int):Void
 	{
+		fx.pulse(1, 1);
 		game.camGame.shake(0.001675, 0.5);
 		game.camHUD.shake(0.001675, 0.5);
 
@@ -758,6 +748,8 @@ class KBDodge2 extends FlxBasic
 
 	override function destroy()
 	{
+		if (fx != null)
+			fx.destroy();
 		if (dodgeTimer != null)
 			dodgeTimer.cancel();
 		if (cooldownTimer != null)

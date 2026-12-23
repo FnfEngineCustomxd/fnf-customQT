@@ -18,6 +18,31 @@ class AssetToggles
 
 	static var all:Array<String>;
 
+	/** Marca especial: apagar solo las imágenes (no sonidos, datos ni scripts). */
+	public static inline var IMAGES:String = 'only-images';
+
+	// Imágenes sueltas que los menús necesitan
+	static final MENU_IMAGES:Array<String> = [
+		'alphabet', 'menu', 'checkbox', 'campaign_menu', 'modsmenu', 'unknownmod', 'funkay', 'controllertype', 'cursor', 'loading'
+	];
+
+	static function isOptionalImage(path:String, group:String):Bool
+	{
+		var lower:String = path.toLowerCase();
+		if (!(lower.endsWith('.png') || lower.endsWith('.jpg') || lower.endsWith('.jpeg') || lower.endsWith('.astc')))
+			return false;
+		if (!lower.startsWith('assets/'))
+			return false;
+		var folder:String = group != null ? group : path.split('/')[1];
+		if (LOCKED.indexOf(folder) != -1)
+			return false;
+		var file:String = lower.substr(lower.lastIndexOf('/') + 1);
+		for (prefix in MENU_IMAGES)
+			if (file.startsWith(prefix))
+				return false;
+		return true;
+	}
+
 	static function list():Array<String>
 	{
 		if (all == null)
@@ -76,6 +101,8 @@ class AssetToggles
 		NativeFileSystem.openFlAssets = list().filter(function(path)
 		{
 			var group:String = groupOf(path);
+			if (off.exists(IMAGES) && isOptionalImage(path, group))
+				return false;
 			return group == null || !off.exists(group);
 		});
 	}

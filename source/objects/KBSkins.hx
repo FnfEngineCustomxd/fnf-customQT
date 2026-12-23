@@ -33,15 +33,15 @@ class KBSkins
 	public static function folder(kind:String):String
 		return root() + '/' + kind;
 
-	public static function importFolder():String
-		return root() + '/import';
+	public static function importFolder(kind:String):String
+		return root() + '/import/' + kind;
 
 	public static function createFolders():Void
 	{
 		#if sys
 		try
 		{
-			for (dir in [root(), folder(ALERT), folder(SAW), importFolder()])
+			for (dir in [root(), folder(ALERT), folder(SAW), root() + '/import', importFolder(ALERT), importFolder(SAW)])
 				if (!FileSystem.exists(dir))
 					FileSystem.createDirectory(dir);
 		}
@@ -76,8 +76,8 @@ class KBSkins
 	public static function list(kind:String):Array<String>
 		return pairs(folder(kind));
 
-	public static function importCandidates():Array<String>
-		return pairs(importFolder());
+	public static function importCandidates(kind:String):Array<String>
+		return pairs(importFolder(kind));
 
 	public static function selected(kind:String):String
 		return kind == ALERT ? ClientPrefs.data.kbAlertSkin : ClientPrefs.data.kbSawSkin;

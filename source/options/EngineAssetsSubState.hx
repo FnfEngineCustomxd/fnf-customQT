@@ -14,6 +14,7 @@ class EngineAssetsSubState extends BaseOptionsMenu
 		var groups:Array<String> = AssetToggles.groups();
 
 		toggle('All Assets', 'Turns every folder below on or off.\nRestart the game after changing this.', groups);
+		toggle('All Images', 'Unchecked = hides only the engine images (sounds and data stay).\nRestart the game after changing this.', [AssetToggles.IMAGES]);
 		for (group in groups)
 		{
 			var name:String = group.replace('shared/', '').replace('_', ' ');

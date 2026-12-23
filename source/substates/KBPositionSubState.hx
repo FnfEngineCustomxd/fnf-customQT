@@ -90,6 +90,8 @@ class KBPositionSubState extends MusicBeatSubstate
 		#if desktop
 		FlxG.mouse.visible = true;
 		#end
+		if (moveSaw)
+			fitView();
 	}
 
 	function makeAlert():Void
@@ -138,6 +140,7 @@ class KBPositionSubState extends MusicBeatSubstate
 		var focusX:Float = mid.x - 100 - bf.cameraPosition[0];
 		var focusY:Float = mid.y - 100 + bf.cameraPosition[1];
 		stageCam.scroll.set(focusX - stageCam.width / 2, focusY - stageCam.height / 2);
+		makeFrame(focusX, focusY);
 		mid.put();
 	}
 
@@ -189,6 +192,52 @@ class KBPositionSubState extends MusicBeatSubstate
 		replayWait = 0;
 		preview.animation.play(state, true);
 		refresh();
+		fitView();
+	}
+
+	/** Aleja la cámara hasta que se vean completos la sierra (toda su animación) y BF. */
+	function fitView():Void
+	{
+		var minX:Float = bf.x;
+		var minY:Float = bf.y;
+		var maxX:Float = bf.x + bf.width;
+		var maxY:Float = bf.y + bf.height;
+
+		var anim = preview.animation.curAnim;
+		if (anim != null)
+			for (index in anim.frames)
+			{
+				var frame = preview.frames.frames[index];
+				var rotated:Bool = frame.angle != flixel.graphics.frames.FlxFrame.FlxFrameAngle.ANGLE_0;
+				var w:Float = rotated ? frame.frame.height : frame.frame.width;
+				var h:Float = rotated ? frame.frame.width : frame.frame.height;
+				var left:Float = preview.x - preview.offset.x + preview.origin.x + (frame.offset.x - preview.origin.x) * preview.scale.x;
+				var top:Float = preview.y - preview.offset.y + preview.origin.y + (frame.offset.y - preview.origin.y) * preview.scale.y;
+				minX = Math.min(minX, left);
+				minY = Math.min(minY, top);
+				maxX = Math.max(maxX, left + w * preview.scale.x);
+				maxY = Math.max(maxY, top + h * preview.scale.y);
+			}
+
+		// Deja libre arriba el texto y abajo los botones
+		var zoom:Float = Math.min(FlxG.width * 0.94 / (maxX - minX), FlxG.height * 0.6 / (maxY - minY));
+		stageCam.zoom = Math.min(zoom, STAGE_ZOOM);
+		stageCam.scroll.set((minX + maxX) / 2 - stageCam.width / 2, (minY + maxY) / 2 - stageCam.height / 2);
+	}
+
+	/** Recuadro con lo que se ve de verdad en la partida. */
+	function makeFrame(centerX:Float, centerY:Float):Void
+	{
+		var w:Int = Std.int(FlxG.width / STAGE_ZOOM);
+		var h:Int = Std.int(FlxG.height / STAGE_ZOOM);
+		var x:Float = centerX - w / 2;
+		var y:Float = centerY - h / 2;
+		for (side in [[x, y, w, 8], [x, y + h - 8, w, 8], [x, y, 8, h], [x + w - 8, y, 8, h]])
+		{
+			var line:FlxSprite = new FlxSprite(side[0], side[1]).makeGraphic(Std.int(side[2]), Std.int(side[3]), 0x99FFFFFF);
+			line.cameras = [stageCam];
+			add(line);
+		}
 	}
 
 	/** Igual que updateSawPosition() de KBDodge. */
@@ -330,12 +379,16 @@ class KBPositionSubState extends MusicBeatSubstate
 
 		if (!pressed)
 		{
+			if (dragging && moveSaw)
+				fitView(); // reencuadra al soltar
 			dragging = false;
 			holdTime = 0;
 		}
 		else if (dragging)
 		{
-			move(p.x - lastX, p.y - lastY);
+			// Con la cámara alejada, el dedo y la sierra siguen moviéndose juntos
+			var factor:Float = moveSaw ? STAGE_ZOOM / stageCam.zoom : 1;
+			move((p.x - lastX) * factor, (p.y - lastY) * factor);
 			lastX = p.x;
 			lastY = p.y;
 		}
@@ -352,7 +405,13 @@ class KBPositionSubState extends MusicBeatSubstate
 				case 'DOWN': move(0, step);
 				case 'PREPARE': if (justPressed) showSaw('prepare');
 				case 'ATTACK': if (justPressed) showSaw('fire');
-				case 'RESET': if (justPressed) setOffsets(0, 0);
+				case 'RESET':
+					if (justPressed)
+					{
+						setOffsets(0, 0);
+						if (moveSaw)
+							fitView();
+					}
 				case 'CANCEL': if (justPressed) exit(false);
 				case 'SAVE': if (justPressed) exit(true);
 			}

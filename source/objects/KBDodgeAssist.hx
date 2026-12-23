@@ -6,9 +6,9 @@ package objects;
  */
 class KBDodgeAssist
 {
-	static inline var EXTRA_DURATION:Float = 0.13; // el esquive dura más
-	static inline var EXTRA_GRACE:Float = 0.12; // puedes pulsar un poco tarde
-	static inline var LAG_FRAME:Float = 0.07; // un frame así de largo es un tirón
+	static inline var EXTRA_DURATION:Float = 0.07; // el esquive dura más
+	static inline var EXTRA_GRACE:Float = 0.06; // puedes pulsar un poco tarde
+	static inline var LAG_FRAME:Float = 0.1; // un frame así de largo es un tirón
 
 	var lastTick:Float = -1;
 	var average:Float = 1 / 60;
@@ -64,6 +64,6 @@ class KBDodgeAssist
 			return false;
 		// El timer puede saltar antes del update: revisa también el frame actual
 		var frozen:Bool = lastTick >= 0 && now() - lastTick > LAG_FRAME && now() - lastTick < 1;
-		return frozen || lastLag >= attackAt - 0.3 || lastDodge >= attackAt - 0.35;
+		return frozen || lastLag >= attackAt - 0.2 || lastDodge >= attackAt - 0.29;
 	}
 }

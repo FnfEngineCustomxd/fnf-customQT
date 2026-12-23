@@ -76,6 +76,11 @@ class KBDodgeSettingsSubState extends BaseOptionsMenu
 		moveAlerts = actionOption('Move Alerts', 'Choose where the alerts appear.');
 		moveSaws = actionOption('Move Sawblades', 'Choose where the sawblades appear.');
 
+		addOption(new Option('Vignette Alert Color',
+			'The vignette takes the color of the alert.\nTurn it off if you get lag.',
+			'kbVignetteColor',
+			BOOL));
+
 		super();
 	}
 

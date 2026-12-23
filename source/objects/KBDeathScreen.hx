@@ -34,8 +34,19 @@ class KBDeathScreen
 
 	function makeSawKill():Void
 	{
+		FlxG.sound.play(Paths.sound('fnf_loss_sfx'), 1);
+
 		var custom = KBSkins.load(KBSkins.SAW);
-		var frames = custom != null ? custom : Paths.getSparrowAtlas('hazard/qt-port/sawkillanimation2');
+		if (custom != null)
+		{
+			var test:FlxSprite = new FlxSprite();
+			test.frames = custom;
+			KBSkins.addSawAnims(test, custom);
+			if (test.animation.getByName('kill') == null)
+				custom = null;
+		}
+		var path:String = Paths.fileExists('images/sawkillanimation2.png', openfl.utils.AssetType.IMAGE) ? 'sawkillanimation2' : 'hazard/qt-port/sawkillanimation2';
+		var frames = custom != null ? custom : Paths.getSparrowAtlas(path);
 		if (frames == null)
 			return;
 
@@ -43,18 +54,16 @@ class KBDeathScreen
 		saw.frames = frames;
 		saw.antialiasing = ClientPrefs.data.antialiasing;
 		saw.cameras = [cam];
-		var anim:String = 'kill';
 		if (custom != null)
-		{
 			KBSkins.addSawAnims(saw, custom);
-			if (saw.animation.getByName('kill') == null)
-			{
-				anim = 'fire';
-				saw.animation.getByName('fire').looped = true;
-			}
-		}
 		else
 			saw.animation.addByPrefix('kill', 'kb_attack_animation_kill_moving', 24, true);
+		if (saw.animation.getByName('kill') != null)
+			saw.animation.getByName('kill').looped = true;
+
+		// Como en el Lua, la animación ya está puesta antes de escalar: el tamaño
+		// sale del frame de 'kill' y no del primer frame de la hoja
+		saw.animation.play('kill', true);
 
 		// Mismo tamaño y posición que en el Lua
 		if (custom != null && !KBSkins.isOriginalLayout(custom, KBSkins.SAW))
@@ -68,7 +77,6 @@ class KBDeathScreen
 			saw.updateHitbox();
 			saw.setPosition(FlxG.width / 2 - saw.width / 2 - 480, FlxG.height / 2 - saw.height / 2 + 40);
 		}
-		saw.animation.play(anim, true);
 		sub.add(saw);
 
 		ohShit = makeText(500, 48, 'OH SHIT!');
@@ -92,9 +100,6 @@ class KBDeathScreen
 	{
 		if (label != null)
 			return;
-		if (ohShit != null)
-			FlxTween.tween(ohShit, {alpha: 0}, 0.5);
-
 		label = makeText(FlxG.width * 0.7, 32, reason);
 
 		// Arriba de BF: pasa su posición del mundo a la pantalla, sin salirse
@@ -107,6 +112,9 @@ class KBDeathScreen
 
 		label.x = FlxMath.bound(screenX - label.width / 2, 10, FlxG.width - label.width - 10);
 		var targetY:Float = FlxMath.bound(screenTop - label.height - 20, 30, FlxG.height * 0.6);
+		// Si choca con "OH SHIT!", baja el texto para que se lean los dos
+		if (ohShit != null && targetY < ohShit.y + ohShit.height + 10 && targetY + label.height > ohShit.y - 10)
+			targetY = ohShit.y + ohShit.height + 10;
 		label.y = targetY + 30;
 		label.alpha = 0;
 		FlxTween.tween(label, {alpha: 1, y: targetY}, 2.5, {ease: FlxEase.quadOut});

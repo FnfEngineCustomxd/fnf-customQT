@@ -12,7 +12,7 @@ import objects.KBSkins;
 /** Lista, importa, elige y borra skins de alertas o sierras KB. */
 class KBSkinSubState extends MusicBeatSubstate
 {
-	static inline var ROWS:Int = 8;
+	static inline var ROWS:Int = 7;
 
 	var kind:String;
 	var entries:Array<{type:String, name:String}> = [];
@@ -49,8 +49,12 @@ class KBSkinSubState extends MusicBeatSubstate
 		title.text = kind == KBSkins.ALERT ? 'ALERT SKINS' : 'SAWBLADE SKINS';
 
 		for (i in 0...ROWS)
-			rows.push(makeText(240, 90 + i * 48, 800, 32));
-		info = makeText(40, 485, FlxG.width - 80, 20);
+		{
+			var row:FlxText = makeText(40, 90 + i * 48, FlxG.width - 80, 28);
+			row.wordWrap = false;
+			rows.push(row);
+		}
+		info = makeText(40, 450, FlxG.width - 80, 18);
 
 		var labels = ['UP', 'DOWN', 'SELECT', 'DELETE', 'BACK'];
 		for (i => label in labels)
@@ -88,7 +92,7 @@ class KBSkinSubState extends MusicBeatSubstate
 		#if (desktop || android)
 		entries.push({type: 'browse', name: ''});
 		#end
-		for (name in KBSkins.importCandidates())
+		for (name in KBSkins.importCandidates(kind))
 			entries.push({type: 'import', name: name});
 		entries.push({type: 'skin', name: KBSkins.DEFAULT});
 		for (name in KBSkins.list(kind))
@@ -106,16 +110,17 @@ class KBSkinSubState extends MusicBeatSubstate
 			row.visible = entry != null;
 			if (entry == null)
 				continue;
+			var name:String = entry.name.length > 28 ? entry.name.substr(0, 25) + '...' : entry.name;
 			var label:String = switch (entry.type)
 			{
 				case 'browse': '[ + IMPORT PNG + XML ]';
-				case 'import': '[ + IMPORT "${entry.name}" FROM FOLDER ]';
-				default: entry.name + (entry.name == KBSkins.selected(kind) ? '  (IN USE)' : '');
+				case 'import': '[ + IMPORT "$name" ]';
+				default: name + (entry.name == KBSkins.selected(kind) ? '  (IN USE)' : '');
 			}
 			row.text = first + i == selected ? '> $label <' : label;
 			row.color = first + i == selected ? FlxColor.YELLOW : FlxColor.WHITE;
 		}
-		info.text = message != null ? message : 'To import without a file picker, copy name.png and name.xml into:\n' + KBSkins.importFolder();
+		info.text = message != null ? message : 'To import without a file picker, copy name.png and name.xml into:\n' + KBSkins.importFolder(kind);
 	}
 
 	function move(delta:Int):Void
@@ -134,7 +139,7 @@ class KBSkinSubState extends MusicBeatSubstate
 			case 'browse':
 				browse();
 			case 'import':
-				var base:String = KBSkins.importFolder() + '/' + entry.name;
+				var base:String = KBSkins.importFolder(kind) + '/' + entry.name;
 				startNaming('$base.png', '$base.xml');
 			default:
 				KBSkins.select(kind, entry.name);
@@ -169,7 +174,7 @@ class KBSkinSubState extends MusicBeatSubstate
 	{
 		#if android
 		var open:Dynamic = lime.system.JNI.createStaticMethod('kb/picker/KBFilePicker', 'pick', '(Ljava/lang/String;)V');
-		open(KBSkins.importFolder());
+		open(KBSkins.importFolder(kind));
 		picking = true;
 		redraw('Select the PNG and its XML together (long press to select both).');
 		#elseif desktop
@@ -334,7 +339,7 @@ class KBSkinSubState extends MusicBeatSubstate
 					redraw(picked.substr(1));
 				else
 				{
-					var base:String = KBSkins.importFolder() + '/' + picked;
+					var base:String = KBSkins.importFolder(kind) + '/' + picked;
 					startNaming('$base.png', '$base.xml');
 				}
 				return;
