@@ -166,6 +166,14 @@ class PlayState extends MusicBeatState
 
 	public var gfSpeed:Int = 1;
 	public var health(default, set):Float = 1;
+	/** Causa del último daño, para el texto del Game Over. */
+	public var deathReason:String = null;
+	/** Esquiva solo las sierras (se activa desde la pausa). */
+	public var autoDodge:Bool = false;
+	public var sawImmune(get, never):Bool;
+
+	function get_sawImmune():Bool
+		return cpuControlled || autoDodge;
 
 	private var healthLerp:Float = 1;
 
@@ -188,6 +196,8 @@ class PlayState extends MusicBeatState
 
 	public static var changedDifficulty:Bool = false;
 	public static var chartingMode:Bool = false;
+	/** Se usó botplay, práctica o saltar tiempo desde la pausa: no se guarda puntaje. */
+	public static var usedPauseHelp:Bool = false;
 
 	// Gameplay settings
 	public var healthGain:Float = 1;
@@ -289,6 +299,10 @@ class PlayState extends MusicBeatState
 	override public function create()
 	{
 		backend.ScriptGuard.reset();
+		if (!isStoryMode)
+			usedPauseHelp = false;
+		if (startOnTime > 0)
+			usedPauseHelp = true;
 		// trace('Playback Rate: ' + playbackRate);
 		_lastLoadedModDirectory = Mods.currentModDirectory;
 		#if STRICT_LOADING_SCREEN
@@ -2146,6 +2160,7 @@ override public function update(elapsed:Float)
 	if (!ClientPrefs.data.noReset && controls.RESET && canReset && !inCutscene && startedCountdown && !endingSong)
 	{
 		health = 0;
+		deathReason = 'You die by pressing Reset';
 		trace("RESET = True");
 	}
 	doDeathCheck();
@@ -2297,6 +2312,10 @@ var iconsAnimations:Bool = true;
 
 function set_health(value:Float):Float // You can alter how icon animations work here
 {
+	// Todo daño borra la causa; quien lo hace la escribe justo después
+	if (value < health)
+		deathReason = null;
+
 	value = FlxMath.roundDecimal(value, 5); // Fix Float imprecision
 	if (!iconsAnimations || healthBar == null || !healthBar.enabled || healthBar.valueFunction == null)
 	{
@@ -2487,9 +2506,12 @@ public function triggerEvent(eventName:String, value1:String, value2:String, str
 	if (Math.isNaN(flValue2))
 		flValue2 = null;
 
-	if (kbDodge != null && KBDodge.isKBEvent(eventName))
+	// Al saltar tiempo, las sierras que quedaron atrás no deben atacar de golpe
+	var skipped:Bool = Conductor.songPosition - strumTime > 1500 && (eventName.startsWith('KB_') || eventName == 'Careless_Alert');
+
+	if (!skipped && kbDodge != null && KBDodge.isKBEvent(eventName))
 		kbDodge.onEvent(eventName, value1, value2);
-	if (kbDodge2 != null && KBDodge2.isKBEvent(eventName))
+	if (!skipped && kbDodge2 != null && KBDodge2.isKBEvent(eventName))
 		kbDodge2.onEvent(eventName, value1, value2);
 
 	switch (eventName)
@@ -2916,6 +2938,8 @@ public function endSong()
 				health -= 0.05 * healthLoss;
 		}
 
+		if (health <= 0)
+			deathReason = 'You die by leaving Notes without hitting them';
 		if (doDeathCheck())
 		{
 			return false;
@@ -2975,7 +2999,7 @@ public function endSong()
 
 			#if !switch
 			// !! We have to save the score for current song BEFORE loading the next one
-			if (!ClientPrefs.getGameplaySetting('practice') && !ClientPrefs.getGameplaySetting('botplay'))
+			if (!usedPauseHelp && !ClientPrefs.getGameplaySetting('practice') && !ClientPrefs.getGameplaySetting('botplay'))
 			{
 				var percent:Float = ratingPercent;
 				if (Math.isNaN(percent))
@@ -2997,7 +3021,7 @@ public function endSong()
 				canResync = false;
 
 				// if ()
-				if (!ClientPrefs.getGameplaySetting('practice') && !ClientPrefs.getGameplaySetting('botplay'))
+				if (!usedPauseHelp && !ClientPrefs.getGameplaySetting('practice') && !ClientPrefs.getGameplaySetting('botplay'))
 				{
 					StoryMenuState.weekCompleted.set(WeekData.weeksList[storyWeek], true);
 
@@ -3012,6 +3036,7 @@ public function endSong()
 				campaignSaveData = FunkinTools.newTali();
 
 				changedDifficulty = false;
+				usedPauseHelp = false;
 			}
 			else
 			{
@@ -3048,7 +3073,7 @@ public function endSong()
 			changedDifficulty = false;
 
 			#if !switch
-			if (!ClientPrefs.getGameplaySetting('practice') && !ClientPrefs.getGameplaySetting('botplay'))
+			if (!usedPauseHelp && !ClientPrefs.getGameplaySetting('practice') && !ClientPrefs.getGameplaySetting('botplay'))
 			{
 				var percent:Float = ratingPercent;
 				if (Math.isNaN(percent))
@@ -3729,6 +3754,18 @@ function noteMissPress(direction:Int = 1):Void // You pressed a key when there w
 	callOnScripts('noteMissPress', [direction]);
 }
 
+function missReason(note:Note):String
+{
+	if (note == null)
+		return 'You die by pressing the wrong key';
+	if (note.noteType == 'Hurt Note')
+		return "You die by a Hurt Note (Don't press it)";
+	var type:String = note.noteType != null && note.noteType.length > 0 ? note.noteType : null;
+	if (note.hitCausesMiss)
+		return 'You die by a ' + (type != null ? type : 'harmful Note');
+	return type != null ? 'You die by missing a ' + type : 'You die by missing Notes';
+}
+
 function noteMissCommon(direction:Int, note:Note = null)
 {
 	// score and data
@@ -3785,6 +3822,7 @@ function noteMissCommon(direction:Int, note:Note = null)
 	{
 		vocals.volume = 0;
 		opponentVocals.volume = 0;
+		deathReason = missReason(note) + ' (Instakill on Miss)';
 		doDeathCheck(true);
 	}
 
@@ -3792,6 +3830,7 @@ function noteMissCommon(direction:Int, note:Note = null)
 	combo = 0;
 
 	health -= subtract * healthLoss;
+	deathReason = missReason(note);
 	if (!practiceMode)
 		songScore -= 10;
 	if (!endingSong)
@@ -4520,7 +4559,7 @@ private function checkForAchievement(achievesToCheck:Array<String> = null)
 	if (chartingMode)
 		return;
 
-	var usedPractice:Bool = (ClientPrefs.getGameplaySetting('practice') || ClientPrefs.getGameplaySetting('botplay'));
+	var usedPractice:Bool = (usedPauseHelp || ClientPrefs.getGameplaySetting('practice') || ClientPrefs.getGameplaySetting('botplay'));
 	if (cpuControlled)
 		return;
 

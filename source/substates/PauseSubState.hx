@@ -34,6 +34,7 @@ class PauseSubState extends MusicBeatSubstate
 
 	var pauseMusic:FlxSound;
 	var practiceText:FlxText;
+	var autoDodgeText:FlxText;
 	var skipTimeText:FlxText;
 	var skipTimeTracker:Alphabet;
 	var curTime:Float = Math.max(0, Conductor.songPosition);
@@ -74,22 +75,18 @@ class PauseSubState extends MusicBeatSubstate
 		if (Difficulty.list.length < 2)
 			menuItemsOG.remove('Change Difficulty'); // No need to change difficulty if there is only one!
 
+		// Disponibles siempre, sin pasar por el chart editor
 		if (PlayState.chartingMode)
-		{
 			menuItemsOG.insert(2, 'Leave Charting Mode');
 
-			var num:Int = 0;
-			if (!PlayState.instance.startingSong)
-			{
-				num = 1;
-				menuItemsOG.insert(3, 'Skip Time');
-			}
-			menuItemsOG.insert(3 + num, 'End Song');
-			menuItemsOG.insert(4 + num, 'Toggle Practice Mode');
-			menuItemsOG.insert(5 + num, 'Toggle Botplay');
-		}
-		else if (PlayState.instance.practiceMode && !PlayState.instance.startingSong)
-			menuItemsOG.insert(3, 'Skip Time');
+		var pos:Int = menuItemsOG.indexOf('Options');
+		if (!PlayState.instance.startingSong)
+			menuItemsOG.insert(pos++, 'Skip Time');
+		if (PlayState.chartingMode)
+			menuItemsOG.insert(pos++, 'End Song');
+		menuItemsOG.insert(pos++, 'Toggle Practice Mode');
+		menuItemsOG.insert(pos++, 'Toggle Botplay');
+		menuItemsOG.insert(pos++, 'Toggle Auto Dodge');
 		if (inVid)
 		{
 			menuItems = ['Resume', cutscene_resetTxt, cutscene_skipTxt, 'Options', 'Exit to menu'];
@@ -157,6 +154,13 @@ class PauseSubState extends MusicBeatSubstate
 		practiceText.updateHitbox();
 		practiceText.visible = PlayState.instance.practiceMode;
 		add(practiceText);
+
+		autoDodgeText = new FlxText(20, 15 + 136, 0, 'AUTO DODGE', 32);
+		autoDodgeText.scrollFactor.set();
+		autoDodgeText.setFormat(Paths.font('vcr.ttf'), 32);
+		autoDodgeText.x = FlxG.width - (autoDodgeText.width + 20);
+		autoDodgeText.visible = PlayState.instance.autoDodge;
+		add(autoDodgeText);
 
 		var chartingText:FlxText = new FlxText(20, 15 + 101, 0, Language.getPhrase("Charting Mode").toUpperCase(), 32);
 		chartingText.scrollFactor.set();
@@ -311,7 +315,7 @@ class PauseSubState extends MusicBeatSubstate
 		#if TOUCH_CONTROLS_ALLOWED
 		if (touchPad == null) // sometimes it dosent add the tpad, hopefully this fixes it
 		{
-			addTouchPad(PlayState.chartingMode ? 'LEFT_FULL' : 'UP_DOWN', 'A');
+			addTouchPad(menuItems.contains('Skip Time') ? 'LEFT_FULL' : 'UP_DOWN', 'A');
 			addTouchPadCamera();
 		}
 		#end
@@ -385,6 +389,7 @@ class PauseSubState extends MusicBeatSubstate
 					regenMenu();
 				case 'Toggle Practice Mode':
 					PlayState.instance.practiceMode = !PlayState.instance.practiceMode;
+					PlayState.usedPauseHelp = true;
 					PlayState.changedDifficulty = true;
 					practiceText.visible = PlayState.instance.practiceMode;
 				case "Restart Song":
@@ -395,6 +400,8 @@ class PauseSubState extends MusicBeatSubstate
 					restartSong();
 					PlayState.chartingMode = false;
 				case 'Skip Time':
+					if (curTime != Conductor.songPosition)
+						PlayState.usedPauseHelp = true;
 					if (curTime < Conductor.songPosition)
 					{
 						PlayState.startOnTime = curTime;
@@ -414,8 +421,13 @@ class PauseSubState extends MusicBeatSubstate
 					PlayState.instance.notes.clear();
 					PlayState.instance.unspawnNotes = [];
 					PlayState.instance.finishSong(true);
+				case 'Toggle Auto Dodge':
+					PlayState.instance.autoDodge = !PlayState.instance.autoDodge;
+					PlayState.usedPauseHelp = true;
+					autoDodgeText.visible = PlayState.instance.autoDodge;
 				case 'Toggle Botplay':
 					PlayState.instance.cpuControlled = !PlayState.instance.cpuControlled;
+					PlayState.usedPauseHelp = true;
 					PlayState.changedDifficulty = true;
 					PlayState.instance.botplayTxt.visible = PlayState.instance.cpuControlled;
 					PlayState.instance.botplayTxt.alpha = 1;
@@ -450,6 +462,7 @@ class PauseSubState extends MusicBeatSubstate
 						openSubState(new StickerSubState(null, (sticker) -> ClientPrefs.data.oldFreeplay ? FreeplayStateSelector.create() : FreeplayState.build(null, sticker)));
 					}
 					PlayState.changedDifficulty = false;
+					PlayState.usedPauseHelp = false;
 					PlayState.chartingMode = false;
 					FlxG.camera.followLerp = 0;
 				default:

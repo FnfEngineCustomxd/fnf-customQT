@@ -4,13 +4,15 @@ import flixel.FlxSprite;
 import flixel.math.FlxPoint;
 import flixel.text.FlxText;
 import flixel.util.FlxColor;
+import objects.Character;
 import objects.KBSkins;
 
 /**
  * Editor de posición de las alertas O de las sierras KB.
  * Se arrastra desde cualquier parte de la pantalla, o se usan los botones / flechas.
  * SAVE (o ACCEPT) guarda; CANCEL (o BACK) deja la posición como estaba.
- * La vista de la sierra es un marcador: su posición real depende del boyfriend de cada canción.
+ * La sierra se ve como en partida (escenario por defecto, cámara en el boyfriend),
+ * con los botones PREPARE y ATTACK.
  */
 class KBPositionSubState extends MusicBeatSubstate
 {
@@ -36,22 +38,39 @@ class KBPositionSubState extends MusicBeatSubstate
 		startY = moveSaw ? ClientPrefs.data.kbSawY : ClientPrefs.data.kbAlertY;
 	}
 
+	static inline var STAGE_ZOOM:Float = 0.9; // zoom del escenario por defecto
+
 	var uiCam:flixel.FlxCamera;
+	var stageCam:flixel.FlxCamera;
+	var bf:Character;
+	var freeSaw:Bool = false;
+	var sawState:String = 'prepare';
+	var replayWait:Float = 0;
 	var mouseWasVisible:Bool = false;
 
 	override function create()
 	{
 		super.create();
-		add(new FlxSprite().makeGraphic(FlxG.width, FlxG.height, 0xFF101018));
-
 		preview = new FlxSprite();
 		if (moveSaw)
+		{
+			makeStage();
 			makeSaw();
+		}
 		else
+		{
+			add(new FlxSprite().makeGraphic(FlxG.width, FlxG.height, 0xFF101018));
 			makeAlert();
+		}
 		add(preview);
 
 		info = makeText(0, 30, FlxG.width, 28);
+		info.setBorderStyle(OUTLINE, FlxColor.BLACK, 2);
+		if (moveSaw)
+		{
+			makeButton(FlxG.width - 420, FlxG.height - 140, 0xFF7040A0, 'PREPARE');
+			makeButton(FlxG.width - 210, FlxG.height - 140, 0xFFA04070, 'ATTACK');
+		}
 
 		makeButton(130, FlxG.height - 210, 0xFF2040A0, 'UP');
 		makeButton(30, FlxG.height - 140, 0xFF2040A0, 'LEFT');
@@ -98,26 +117,94 @@ class KBPositionSubState extends MusicBeatSubstate
 			preview.makeGraphic(250, 200, FlxColor.RED);
 	}
 
+	function makeStage():Void
+	{
+		stageCam = new flixel.FlxCamera();
+		stageCam.bgColor = 0xFF101018;
+		stageCam.zoom = STAGE_ZOOM;
+		FlxG.cameras.add(stageCam, false); // antes que uiCam: queda debajo
+
+		addBackground('stageback', -600, -200, 0.9, 1);
+		addBackground('stagefront', -650, 600, 0.9, 1.1);
+
+		bf = new Character(770, 100, 'bf', true);
+		bf.x += bf.positionArray[0];
+		bf.y += bf.positionArray[1];
+		bf.cameras = [stageCam];
+		add(bf);
+
+		// Mismo encuadre que PlayState al enfocar al boyfriend
+		var mid = bf.getMidpoint();
+		var focusX:Float = mid.x - 100 - bf.cameraPosition[0];
+		var focusY:Float = mid.y - 100 + bf.cameraPosition[1];
+		stageCam.scroll.set(focusX - stageCam.width / 2, focusY - stageCam.height / 2);
+		mid.put();
+	}
+
+	function addBackground(name:String, x:Float, y:Float, scroll:Float, scale:Float):Void
+	{
+		var graphic = Paths.image(name);
+		if (graphic == null)
+			return;
+		var spr:FlxSprite = new FlxSprite(x, y).loadGraphic(graphic);
+		spr.scrollFactor.set(scroll, scroll);
+		spr.scale.set(scale, scale);
+		spr.updateHitbox();
+		spr.antialiasing = ClientPrefs.data.antialiasing;
+		spr.cameras = [stageCam];
+		add(spr);
+	}
+
 	function makeSaw():Void
 	{
 		var custom = KBSkins.load(KBSkins.SAW);
-		var graphic = Paths.image('hazard/Sawblade_4_Hits');
+		preview.frames = custom != null ? custom : Paths.getSparrowAtlas('hazard/qt-port/attackv6');
+		preview.cameras = [stageCam];
+		preview.antialiasing = ClientPrefs.data.antialiasing;
+		if (preview.frames == null)
+		{
+			preview.makeGraphic(180, 180, FlxColor.GRAY);
+			return;
+		}
+		// Mismo tamaño que en KBDodge / KBDodge2
+		preview.scale.set(1.15, 1.15);
 		if (custom != null)
 		{
-			preview.frames = custom;
 			KBSkins.addSawAnims(preview, custom);
-			preview.animation.play('fire');
-			preview.animation.pause();
-			KBSkins.fit(preview, 220);
-		}
-		else if (graphic != null)
-		{
-			preview.loadGraphic(graphic);
-			preview.setGraphicSize(180, 180);
-			preview.updateHitbox();
+			freeSaw = !KBSkins.isOriginalLayout(custom, KBSkins.SAW);
+			if (freeSaw)
+				KBSkins.fit(preview, 700);
 		}
 		else
-			preview.makeGraphic(180, 180, FlxColor.GRAY);
+		{
+			preview.animation.addByPrefix('fire', 'kb_attack_animation_fire', 24, false);
+			preview.animation.addByPrefix('prepare', 'kb_attack_animation_prepare', 24, false);
+		}
+		preview.animation.play(sawState, true);
+	}
+
+	function showSaw(state:String):Void
+	{
+		sawState = state;
+		replayWait = 0;
+		preview.animation.play(state, true);
+		refresh();
+	}
+
+	/** Igual que updateSawPosition() de KBDodge. */
+	function placeSaw(x:Float, y:Float):Void
+	{
+		var dx:Float = x / STAGE_ZOOM;
+		var dy:Float = y / STAGE_ZOOM;
+		if (freeSaw)
+		{
+			preview.setPosition(bf.x + (bf.width - preview.width) / 2 + dx, bf.y + (bf.height - preview.height) / 2 + dy);
+			return;
+		}
+		var preparing:Bool = sawState == 'prepare';
+		preview.x = bf.x + (bf.width * 0.5) - 1900 + (preparing ? -78 : 0) + dx;
+		preview.y = bf.y + (bf.height * 0.4) + 18 + (preparing ? 20 : 0) + dy;
+		preview.offset.set(preparing ? -333 : 1600, 30);
 	}
 
 	function makeText(x:Float, y:Float, width:Float, size:Int):FlxText
@@ -142,13 +229,13 @@ class KBPositionSubState extends MusicBeatSubstate
 		var y:Float = moveSaw ? ClientPrefs.data.kbSawY : ClientPrefs.data.kbAlertY;
 
 		if (moveSaw)
-			preview.setPosition(FlxG.width * 0.65 + x, FlxG.height * 0.4 + y);
+			placeSaw(x, y);
 		else if (freeAlert)
 			KBSkins.placeAlert(preview);
 		else
 			preview.setPosition(FlxG.width - 770 + x, 205 + y);
 
-		info.text = (moveSaw ? 'MOVE SAWBLADES' : 'MOVE ALERTS') + '\nDrag anywhere or use the buttons.\nX: ${Std.int(x)}   Y: ${Std.int(y)}';
+		info.text = (moveSaw ? 'MOVE SAWBLADES - ' + (sawState == 'fire' ? 'ATTACK' : 'PREPARE') : 'MOVE ALERTS') + '\nDrag anywhere or use the buttons.\nX: ${Std.int(x)}   Y: ${Std.int(y)}';
 	}
 
 	function setOffsets(x:Float, y:Float):Void
@@ -186,6 +273,16 @@ class KBPositionSubState extends MusicBeatSubstate
 	override function update(elapsed:Float)
 	{
 		super.update(elapsed);
+		// Repite la animación con una pausa, para verla varias veces
+		if (moveSaw && preview.animation.curAnim != null && preview.animation.curAnim.finished)
+		{
+			replayWait += elapsed;
+			if (replayWait > 0.6)
+			{
+				replayWait = 0;
+				preview.animation.play(sawState, true);
+			}
+		}
 		if (wait > 0)
 		{
 			wait--;
@@ -253,6 +350,8 @@ class KBPositionSubState extends MusicBeatSubstate
 				case 'RIGHT': move(step, 0);
 				case 'UP': move(0, -step);
 				case 'DOWN': move(0, step);
+				case 'PREPARE': if (justPressed) showSaw('prepare');
+				case 'ATTACK': if (justPressed) showSaw('fire');
 				case 'RESET': if (justPressed) setOffsets(0, 0);
 				case 'CANCEL': if (justPressed) exit(false);
 				case 'SAVE': if (justPressed) exit(true);
@@ -275,6 +374,11 @@ class KBPositionSubState extends MusicBeatSubstate
 			FlxG.mouse.visible = mouseWasVisible;
 			FlxG.cameras.remove(uiCam);
 			uiCam = null;
+		}
+		if (stageCam != null)
+		{
+			FlxG.cameras.remove(stageCam);
+			stageCam = null;
 		}
 	}
 }

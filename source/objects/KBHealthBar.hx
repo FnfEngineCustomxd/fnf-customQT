@@ -57,7 +57,11 @@ class KBHealthBar
 			sprite.y = game.healthBar.y;
 		}
 		if (maxHP > 0 && game.health < maxHP && !game.practiceMode)
+		{
+			var reason:String = game.deathReason; // la causa es el golpe que bajó la vida
 			game.health = 0;
+			game.deathReason = reason;
+		}
 	}
 
 	function refresh():Void

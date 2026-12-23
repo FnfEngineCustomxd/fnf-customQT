@@ -697,8 +697,15 @@ class FunkinLua {
 			game.songHits = value;
 			game.RecalculateRating();
 		});
-		Lua_helper.add_callback(lua, "setHealth", function(value:Float = 1) game.health = value);
-		Lua_helper.add_callback(lua, "addHealth", function(value:Float = 0) game.health += value);
+		Lua_helper.add_callback(lua, "setHealth", function(value:Float = 1) {
+			var lower:Bool = value < game.health;
+			game.health = value;
+			if (lower) game.deathReason = 'You die by a Song Script';
+		});
+		Lua_helper.add_callback(lua, "addHealth", function(value:Float = 0) {
+			game.health += value;
+			if (value < 0) game.deathReason = 'You die by a Song Script';
+		});
 		Lua_helper.add_callback(lua, "getHealth", function() return game.health);
 
 		//Identical functions

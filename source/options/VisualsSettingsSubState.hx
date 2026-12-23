@@ -244,9 +244,38 @@ class VisualsSettingsSubState extends BaseOptionsMenu
 			BOOL);
 		addOption(option);
 
+		moveFps = new Option('Move FPS Counter', 'Choose where the FPS counter is and how big it is.', 'fpsMenuAction', STRING, ['OPEN']);
+		moveFps.getValue = function():Dynamic return 'OPEN';
+		moveFps.setValue = function(value:Dynamic):Dynamic return value;
+		addOption(moveFps);
+
 		super();
 		add(notes);
 		add(splashes);
+	}
+
+	var moveFps:Option;
+
+	override function onAcceptPress()
+	{
+		if (curOption == moveFps)
+			openSubState(new substates.FPSEditSubState());
+		else
+			super.onAcceptPress();
+	}
+
+	override function closeSubState()
+	{
+		super.closeSubState();
+		MusicBeatSubstate.instance = this; // para que el pad táctil siga respondiendo
+		nextAccept = 5;
+	}
+
+	override function update(elapsed:Float)
+	{
+		super.update(elapsed);
+		if (nextAccept <= 0 && subState == null && curOption == moveFps && controls.ACCEPT)
+			onAcceptPress();
 	}
 
 	var notesShown:Bool = false;

@@ -54,6 +54,8 @@ class KBDodge2 extends FlxBasic
 	public var dodgeCooldown:Float = 0.102;
 
 	var game:PlayState;
+	var sfx:KBSounds = new KBSounds();
+	var assist:KBDodgeAssist = new KBDodgeAssist();
 	var input:KBTouchDodge;
 
 	// Golpes recibidos hasta ahora.
@@ -135,7 +137,7 @@ class KBDodge2 extends FlxBasic
 		var aa:Bool = ClientPrefs.data.antialiasing;
 
 		// --- Alerta (simple/doble/triple/cuádruple/careless) ---
-		alert = new FlxSprite(FlxG.width - 700 + ClientPrefs.data.kbAlertX, 205 + ClientPrefs.data.kbAlertY);
+		alert = new FlxSprite(FlxG.width - 770 + ClientPrefs.data.kbAlertX, 205 + ClientPrefs.data.kbAlertY);
 		customAlert = KBSkins.load(KBSkins.ALERT);
 		alert.frames = customAlert != null ? customAlert : Paths.getSparrowAtlas('hazard/qt-port/attack_alert_NEW');
 		if (customAlert != null)
@@ -168,11 +170,12 @@ class KBDodge2 extends FlxBasic
 		alert.visible = false;
 
 		// --- Alerta quíntuple ---
-		alert5 = new FlxSprite(407 + ClientPrefs.data.kbAlertX, 75 + ClientPrefs.data.kbAlertY);
-		alert5.frames = Paths.getSparrowAtlas('hazard/qt-port/attack_alert_QUINTUPLE');
+		alert5 = new FlxSprite(FlxG.width - 770 + ClientPrefs.data.kbAlertX, 205 + ClientPrefs.data.kbAlertY);
+		alert5.frames = Paths.getSparrowAtlas(KBDodge.pickImage('hazard/qt-port/Attack_alert_QUINTU', 'hazard/qt-port/attack_alert_QUINTUPLE'));
 		if (alert5.frames != null)
 		{
-			alert5.scale.set(2.1, 2.1);
+			alert5.scale.set(1.5, 1.5);
+			alert5.updateHitbox();
 			alert5.antialiasing = aa;
 			alert5.animation.addByPrefix('alertQUINT', 'Attack_alert-QN', 24, false);
 		}
@@ -181,11 +184,12 @@ class KBDodge2 extends FlxBasic
 		alert5.visible = false;
 
 		// --- Alerta séxtuple ---
-		alert6 = new FlxSprite(405 + ClientPrefs.data.kbAlertX, 87 + ClientPrefs.data.kbAlertY);
-		alert6.frames = Paths.getSparrowAtlas('hazard/qt-port/attack_alert_SIXTUPLE');
+		alert6 = new FlxSprite(FlxG.width - 770 + ClientPrefs.data.kbAlertX, 205 + ClientPrefs.data.kbAlertY);
+		alert6.frames = Paths.getSparrowAtlas(KBDodge.pickImage('hazard/qt-port/Attack_alert_SEXT', 'hazard/qt-port/attack_alert_SIXTUPLE'));
 		if (alert6.frames != null)
 		{
-			alert6.scale.set(2.1, 2.1);
+			alert6.scale.set(1.5, 1.5);
+			alert6.updateHitbox();
 			alert6.antialiasing = aa;
 			alert6.animation.addByPrefix('alertSIX', 'Attack_alert-DS', 24, false);
 		}
@@ -269,9 +273,13 @@ class KBDodge2 extends FlxBasic
 		}
 
 		// Precarga: así no hay tirones la primera vez que suena cada efecto.
-		for (snd in ALERT_SOUNDS.concat(ATTACK_SOUNDS))
-			Paths.sound(snd);
-		Paths.sound('bonk');
+		sfx.preload(ALERT_SOUNDS.concat(ATTACK_SOUNDS));
+		sfx.preload(['bonk']);
+		if (ClientPrefs.data.kbDodgeSound)
+			sfx.preload([DODGE_SOUND]);
+
+		if (ClientPrefs.data.kbSawVisible)
+			Paths.image('hazard/qt-port/sawkillanimation2');
 
 		bar = new KBHealthBar(game);
 		input = new KBTouchDodge(game);
@@ -296,12 +304,13 @@ class KBDodge2 extends FlxBasic
 	override function update(elapsed:Float)
 	{
 		super.update(elapsed);
+		assist.tick();
 
 		if (game.endingSong)
 			dodgeEnabled = false;
 
 		// Siempre se puede esquivar, igual que en KBDodge
-		if (input.update(true, canDodge && !dodging))
+		if (input.update(true, game.sawImmune || (canDodge && !dodging)))
 			bfDodge();
 
 		if (autoPrepareBeats.length > 0)
@@ -364,7 +373,7 @@ class KBDodge2 extends FlxBasic
 	// ----------------------------------------------------------------------
 	function bfDodge():Void
 	{
-		if (!canDodge)
+		if (!canDodge && !game.sawImmune)
 			return;
 
 		disableNotes();
@@ -373,11 +382,12 @@ class KBDodge2 extends FlxBasic
 			playSnd(DODGE_SOUND);
 
 		dodging = true;
+		assist.dodged();
 		canDodge = false;
 		blockedSaw = false;
 		if (dodgeTimer == null)
 			dodgeTimer = new FlxTimer();
-		dodgeTimer.start(dodgeDuration, onDodgeEnd);
+		dodgeTimer.start(assist.duration(dodgeDuration), onDodgeEnd);
 	}
 
 	function onDodgeEnd(_:FlxTimer):Void
@@ -391,7 +401,10 @@ class KBDodge2 extends FlxBasic
 
 		if (cooldownTimer == null)
 			cooldownTimer = new FlxTimer();
-		cooldownTimer.start(blockedSaw ? dodgeCooldown : Math.max(dodgeCooldown, MISS_COOLDOWN / game.playbackRate), onCooldownEnd);
+		var wait:Float = blockedSaw ? dodgeCooldown : Math.max(dodgeCooldown, MISS_COOLDOWN / game.playbackRate);
+		if (assist.enabled)
+			wait = dodgeCooldown * 0.5; // sin castigo por esquivar al aire
+		cooldownTimer.start(wait, onCooldownEnd);
 	}
 
 	function onCooldownEnd(_:FlxTimer):Void
@@ -422,15 +435,11 @@ class KBDodge2 extends FlxBasic
 
 	function playSnd(path:String, volume:Float = 1):Void
 	{
-		var snd = Paths.sound(path);
-		if (snd != null)
-		{
-			if (ALERT_SOUNDS.indexOf(path) != -1)
-				volume *= ClientPrefs.data.kbAlertVolume;
-			else if (ATTACK_SOUNDS.indexOf(path) != -1 || path == 'bonk')
-				volume *= ClientPrefs.data.kbSawVolume;
-			FlxG.sound.play(snd, volume);
-		}
+		if (ALERT_SOUNDS.indexOf(path) != -1)
+			volume *= ClientPrefs.data.kbAlertVolume;
+		else if (ATTACK_SOUNDS.indexOf(path) != -1 || path == 'bonk')
+			volume *= ClientPrefs.data.kbSawVolume;
+		sfx.play(path, volume);
 	}
 
 	// ----------------------------------------------------------------------
@@ -451,7 +460,10 @@ class KBDodge2 extends FlxBasic
 					kbAlert(type, true);
 				else
 				{
-					playSnd('hazard/' + value2);
+					if (KBSounds.exists('hazard/' + value2))
+						playSnd('hazard/' + value2, ClientPrefs.data.kbAlertVolume);
+					else
+						playSnd(ALERT_SOUNDS[type - 1]);
 					alertAnim(ALERT_ANIMS[type - 1]);
 				}
 			case 'Careless_Alert':
@@ -586,13 +598,9 @@ class KBDodge2 extends FlxBasic
 				flashAlpha = 0.5105;
 			case 'alertQUINT':
 				target = alert5;
-				ox = -77;
-				oy = -45;
 				flashAlpha = 0.63543;
 			case 'alertSIX':
 				target = alert6;
-				ox = -80;
-				oy = -45;
 				flashAlpha = 0.688943;
 			case 'alert-CARELESS':
 				flashAlpha = 0.10785;
@@ -601,9 +609,9 @@ class KBDodge2 extends FlxBasic
 		if (customAlert != null)
 			target = alert; // la skin propia trae todos los niveles
 
-		// Igual que el Lua: el offset siempre se aplica al sprite principal.
+		// Igual que KBDodge: el offset va al sprite que se muestra
 		if (!freeAlert)
-			alert.offset.set(ox, oy);
+			target.offset.set(ox, oy);
 
 		if (target.frames != null)
 		{
@@ -681,9 +689,9 @@ class KBDodge2 extends FlxBasic
 
 		if (hitTimer == null)
 			hitTimer = new FlxTimer();
-		hitTimer.start(0.1 / game.playbackRate, onHitTimer);
+		hitTimer.start(assist.attack(0.1) / game.playbackRate, onHitTimer);
 
-		if (game.cpuControlled)
+		if (game.sawImmune)
 			bfDodge();
 	}
 
@@ -691,7 +699,7 @@ class KBDodge2 extends FlxBasic
 	{
 		if (dodging)
 			blockedSaw = true;
-		if (dodging || game.cpuControlled || game.isDead)
+		if (dodging || assist.forgives() || game.sawImmune || game.isDead)
 			return;
 
 		if (hurtTimer != null)
@@ -702,6 +710,7 @@ class KBDodge2 extends FlxBasic
 			// Golpe mortal
 			playSnd('bonk', 0.765);
 			game.health = -0.5;
+			game.deathReason = KBDeathScreen.SAW;
 			return;
 		}
 
@@ -711,6 +720,8 @@ class KBDodge2 extends FlxBasic
 		hitLayer(hits);
 		if (!alive && hits >= hitLimit && !game.practiceMode)
 			game.health = -0.5;
+		if (!alive && !game.practiceMode)
+			game.deathReason = KBDeathScreen.SAW;
 	}
 
 	function doHurtsBF():Void
@@ -757,6 +768,7 @@ class KBDodge2 extends FlxBasic
 			hurtTimer.cancel();
 		alertHide.cancel();
 		sawHide.cancel();
+		sfx.destroy();
 		super.destroy();
 	}
 }

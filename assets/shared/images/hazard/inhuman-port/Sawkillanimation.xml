@@ -1,0 +1,11 @@
+local sawBlackCreated = false
+function onGameOver()
+    if not sawBlackCreated and sawGameOver and getProperty('inGameOver') then
+        makeAnimatedLuaSprite('KBSawBlack','SawKill/sawkillanimation2',-115,100)
+        addAnimationByPrefix('KBSawBlack','idle','kb_attack_animation_kill_idle',0,true)
+        addAnimationByPrefix('KBSawBlack','moving','kb_attack_animation_kill_moving',24,true)
+        scaleObject('KBSawBlack',0.5,0.5)
+        addLuaSprite('KBSawBlack',true)
+        sawBlackCreated = true
+    end
+end

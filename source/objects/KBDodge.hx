@@ -7,7 +7,6 @@ import flixel.graphics.frames.FlxAtlasFrames;
 import flixel.graphics.FlxGraphic;
 import flixel.util.FlxTimer;
 import openfl.utils.AssetType;
-import substates.GameOverSubstate;
 
 /**
  * Mecánica "KB", port de KB_Dodge.lua con el límite de golpes del menú "Sawblade Hits Limit".
@@ -29,10 +28,10 @@ class KBDodge extends FlxBasic
 	public var dodgeDuration:Float = 0.222;
 	public var dodging:Bool = false;
 	public var instaKill:Bool = false;
-	/** true si el golpe que mató a BF fue una sierra. */
-	public var sawGameOver:Bool = false;
 
 	var game:PlayState;
+	var sfx:KBSounds = new KBSounds();
+	var assist:KBDodgeAssist = new KBDodgeAssist();
 	var input:KBTouchDodge;
 	var bar:KBHealthBar;
 	var hitLimit:Int = 4;
@@ -44,7 +43,6 @@ class KBDodge extends FlxBasic
 	var alert6:FlxSprite;
 	var saw:FlxSprite;
 	var vignette:FlxSprite;
-	var sawKill:FlxSprite;
 
 	// La sierra sigue al boyfriend mientras dura su animación.
 	var sawFollow:Bool = false;
@@ -167,11 +165,13 @@ class KBDodge extends FlxBasic
 		}
 
 		// Precarga para evitar tirones
-		for (snd in ALERT_SOUNDS.concat(ATTACK_SOUNDS))
-			Paths.sound(snd);
+		sfx.preload(ALERT_SOUNDS.concat(ATTACK_SOUNDS));
+		sfx.preload(['bonk']);
 		if (ClientPrefs.data.kbDodgeSound)
-			Paths.sound('dodge');
-		Paths.sound('bonk');
+			sfx.preload(['dodge']);
+
+		if (ClientPrefs.data.kbSawVisible)
+			Paths.image('hazard/qt-port/sawkillanimation2');
 
 		game.add(this);
 		game.add(alert);
@@ -198,19 +198,17 @@ class KBDodge extends FlxBasic
 	}
 
 	// Usa la ruta del Lua y, si no existe, la que usa KBDodge2
+	@:allow(objects.KBDodge2)
 	static function pickImage(main:String, fallback:String):String
 		return Paths.fileExists('images/$main.png', AssetType.IMAGE) ? main : fallback;
 
 	function playSnd(path:String, volume:Float = 1):Void
 	{
-		var snd = Paths.sound(path);
-		if (snd == null)
-			return;
 		if (ALERT_SOUNDS.indexOf(path) != -1)
 			volume *= ClientPrefs.data.kbAlertVolume;
 		else if (ATTACK_SOUNDS.indexOf(path) != -1 || path == 'bonk')
 			volume *= ClientPrefs.data.kbSawVolume;
-		FlxG.sound.play(snd, volume);
+		sfx.play(path, volume);
 	}
 
 	/** 8, 4 (base) o 0 (instakill). */
@@ -224,8 +222,9 @@ class KBDodge extends FlxBasic
 	override function update(elapsed:Float)
 	{
 		super.update(elapsed);
+		assist.tick();
 
-		if (input.update(true, !dodging))
+		if (input.update(true, !dodging || game.sawImmune))
 			dodge();
 
 		if (vignette != null && vignette.alpha > 0)
@@ -252,9 +251,10 @@ class KBDodge extends FlxBasic
 
 	function dodgeBF():Void
 	{
-		if (dodging)
+		if (dodging && !game.sawImmune)
 			return;
 		dodging = true;
+		assist.dodged();
 		if (ClientPrefs.data.kbDodgeSound)
 			playSnd('dodge');
 
@@ -264,7 +264,7 @@ class KBDodge extends FlxBasic
 					note.noAnimation = true;
 
 		playAnim(game.boyfriend, 'dodge');
-		dodgeTimer.start(dodgeDuration, function(_)
+		dodgeTimer.start(assist.duration(dodgeDuration), function(_)
 		{
 			dodging = false;
 			release(game.boyfriend);
@@ -273,7 +273,7 @@ class KBDodge extends FlxBasic
 
 	function dodgeGF():Void
 	{
-		if (gfDodging || game.gf == null)
+		if ((gfDodging && !game.sawImmune) || game.gf == null)
 			return;
 		gfDodging = true;
 		playAnim(game.gf, 'dodge');
@@ -350,7 +350,10 @@ class KBDodge extends FlxBasic
 	{
 		level = Std.int(Math.max(1, Math.min(6, level)));
 		alert.visible = alert5.visible = alert6.visible = false;
-		playSnd(customSound == '' ? ALERT_SOUNDS[level - 1] : 'hazard/' + customSound);
+		if (customSound != '' && KBSounds.exists('hazard/' + customSound))
+			playSnd('hazard/' + customSound, ClientPrefs.data.kbAlertVolume);
+		else
+			playSnd(ALERT_SOUNDS[level - 1]);
 
 		var target:FlxSprite = customAlert != null ? alert : (level == 5 ? alert5 : (level == 6 ? alert6 : alert));
 		if (ClientPrefs.data.kbAlertVisible && target.frames != null)
@@ -417,15 +420,15 @@ class KBDodge extends FlxBasic
 		game.camHUD.shake(0.001675, 0.5);
 		playSnd(ATTACK_SOUNDS[type - 1], 0.65);
 		sawAnim('fire');
-		hitTimer.start(0.1 / game.playbackRate, function(_) checkHit());
+		hitTimer.start(assist.attack(0.1) / game.playbackRate, function(_) checkHit());
 
-		if (game.cpuControlled)
+		if (game.sawImmune)
 			dodge();
 	}
 
 	function checkHit():Void
 	{
-		if (dodging || game.cpuControlled || game.isDead)
+		if (dodging || assist.forgives() || game.sawImmune || game.isDead)
 			return;
 
 		playAnim(game.boyfriend, 'hurt');
@@ -434,65 +437,15 @@ class KBDodge extends FlxBasic
 		if (instaKill)
 		{
 			playSnd('bonk', 0.765);
-			sawGameOver = true;
 			game.health = -0.5;
+			game.deathReason = KBDeathScreen.SAW;
 			return;
 		}
 
 		var alive:Bool = bar.hit(hitLimit);
 		playSnd('bonk');
 		if (!alive && !game.practiceMode)
-			sawGameOver = true;
-	}
-
-	/** GameOverSubstate lo llama en create(): muestra la sierra de muerte. */
-	public function onGameOverStart(sub:GameOverSubstate):Void
-	{
-		if (!sawGameOver || !ClientPrefs.data.kbSawVisible || sawKill != null)
-			return;
-
-		// Skin propia: usa su animación "kill" (o "fire" si el diseño es propio y no tiene)
-		var custom:FlxAtlasFrames = KBSkins.load(KBSkins.SAW);
-		if (custom != null)
-		{
-			var spr:FlxSprite = new FlxSprite();
-			spr.frames = custom;
-			KBSkins.addSawAnims(spr, custom);
-			var hasKill:Bool = spr.animation.getByName('kill') != null;
-			if (!KBSkins.isOriginalLayout(custom, KBSkins.SAW))
-			{
-				KBSkins.fit(spr, 700);
-				var bf = sub.boyfriend;
-				spr.setPosition(bf.x + (bf.width - spr.width) / 2 + ClientPrefs.data.kbSawX / game.defaultCamZoom,
-					bf.y + (bf.height - spr.height) / 2 + ClientPrefs.data.kbSawY / game.defaultCamZoom);
-				spr.antialiasing = ClientPrefs.data.antialiasing;
-				if (hasKill)
-					spr.animation.play('kill');
-				else
-				{
-					spr.animation.getByName('fire').looped = true;
-					spr.animation.play('fire');
-				}
-				sawKill = spr;
-				sub.add(sawKill);
-				return;
-			}
-		}
-
-		var frames = Paths.getSparrowAtlas('hazard/qt-port/sawkillanimation2');
-		if (frames == null)
-			return;
-
-		// El Game Over recoloca a BF: la sierra se mueve lo mismo que él
-		var dx:Float = sub.boyfriend.x - game.boyfriend.x;
-		var dy:Float = sub.boyfriend.y - game.boyfriend.y;
-
-		sawKill = new FlxSprite(-1715 + dx + ClientPrefs.data.kbSawX / game.defaultCamZoom, 500 + dy + ClientPrefs.data.kbSawY / game.defaultCamZoom);
-		sawKill.frames = frames;
-		sawKill.antialiasing = ClientPrefs.data.antialiasing;
-		sawKill.animation.addByPrefix('moving', 'kb_attack_animation_kill_moving', 24, true);
-		sawKill.animation.play('moving');
-		sub.add(sawKill);
+			game.deathReason = KBDeathScreen.SAW;
 	}
 
 	override function destroy()
@@ -502,6 +455,7 @@ class KBDodge extends FlxBasic
 		hitTimer.cancel();
 		alertHide.cancel();
 		sawHide.cancel();
+		sfx.destroy();
 		super.destroy();
 	}
 }

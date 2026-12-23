@@ -24,6 +24,12 @@ class KBDodgeSettingsSubState extends BaseOptionsMenu
 		option.onChange = onChangeKBDodge2;
 		addOption(option);
 
+		var option:Option = new Option('Dodge Buff (Mobile)',
+			'Easier dodging: longer window, late presses are forgiven and lag spikes do not count.\nMade for phones, also works on PC.',
+			'kbDodgeBuff',
+			BOOL);
+		addOption(option);
+
 		var option:Option = new Option('Alert Volume',
 			'Volume of the KB alert sounds.',
 			'kbAlertVolume',

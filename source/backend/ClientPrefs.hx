@@ -33,6 +33,9 @@ import states.InitState;
 	public var showFPSOpacity:Float = 0.6;
 	public var fpsRework:Bool = false;
 	public var fpsStyle:String = 'Original';
+	public var fpsX:Float = 10;
+	public var fpsY:Float = 10;
+	public var fpsScale:Float = 1;
 	public var menuSnow:Bool = true;
 	public var flashing:Bool = true;
 	public var autoPause:Bool = true;
@@ -62,6 +65,7 @@ import states.InitState;
 	public var kbAlertVisible:Bool = true;
 	public var kbSawVisible:Bool = true;
 	public var kbDodgeSound:Bool = false;
+	public var kbDodgeBuff:Bool = false; // más margen para esquivar
 	public var kbAlertSkin:String = 'Default';
 	public var kbSawSkin:String = 'Default';
 	public var kbAlertX:Float = 0; // ajustes del editor de posiciones (píxeles de pantalla)

@@ -29,6 +29,19 @@ class StyledFPS extends TextField
 
 	private override function __enterFrame(deltaTime:Int):Void
 	{
+		// Posición y tamaño elegidos por el jugador (para los dos contadores)
+		var data = ClientPrefs.data;
+		x = data.fpsX + 20;
+		y = data.fpsY;
+		scaleX = scaleY = data.fpsScale;
+		var original = Main.debugDisplay;
+		if (original != null)
+		{
+			original.x = data.fpsX;
+			original.y = data.fpsY;
+			original.scaleX = original.scaleY = data.fpsScale;
+		}
+
 		var now:Float = haxe.Timer.stamp();
 		times.push(now);
 		while (times[0] < now - 1)

@@ -4,6 +4,7 @@ import mikolka.vslice.freeplay.FreeplayState;
 import backend.WeekData;
 
 import objects.Character;
+import objects.KBDeathScreen;
 import flixel.FlxObject;
 import flixel.FlxSubState;
 import flixel.math.FlxPoint;
@@ -16,6 +17,7 @@ class GameOverSubstate extends MusicBeatSubstate
 	public var boyfriend:Character;
 	public var onCoolDeath:Void -> Void;
 	var camFollow:FlxObject;
+	var deathScreen:KBDeathScreen;
 
 	var stagePostfix:String = "";
 
@@ -91,8 +93,7 @@ class GameOverSubstate extends MusicBeatSubstate
 		PlayState.instance.setOnScripts('inGameOver', true);
 		PlayState.instance.callOnScripts('onGameOverStart', []);
 		PlayState.instance.stagesFunc((stage) -> stage.gameOverStart(this));
-		if (PlayState.instance.kbDodge != null)
-			PlayState.instance.kbDodge.onGameOverStart(this);
+		deathScreen = new KBDeathScreen(this);
 		FlxG.sound.music.loadEmbedded(Paths.music(loopSoundName), true);
 
 		#if TOUCH_CONTROLS_ALLOWED
@@ -138,6 +139,7 @@ class GameOverSubstate extends MusicBeatSubstate
 				FlxG.sound.music.stop();
 				PlayState.deathCounter = 0;
 				PlayState.seenCutscene = false;
+				PlayState.usedPauseHelp = false;
 				PlayState.chartingMode = false;
 	
 				//! not yet
@@ -171,6 +173,8 @@ class GameOverSubstate extends MusicBeatSubstate
 	{
 		FlxG.sound.music.play(true);
 		FlxG.sound.music.volume = volume;
+		if (deathScreen != null)
+			deathScreen.showReason();
 	}
 
 	function endBullshit():Void
@@ -210,5 +214,7 @@ class GameOverSubstate extends MusicBeatSubstate
 		controls.isInSubstate = false;
 		instance = null;
 		super.destroy();
+		if (deathScreen != null)
+			deathScreen.destroy();
 	}
 }
