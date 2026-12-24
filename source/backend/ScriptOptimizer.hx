@@ -81,7 +81,7 @@ class ScriptOptimizer
 		for (folder in Mods.directoriesWithFile(Paths.getSharedPath(), 'shaders/'))
 			for (file in NativeFileSystem.readDirectory(folder))
 			{
-				if (!StringTools.endsWith(file, '.frag'))
+				if (!file.endsWith('.frag'))
 					continue;
 				var name:String = file.substr(0, file.length - 5);
 				if (done.exists(name) || (code.indexOf('"$name"') < 0 && code.indexOf("'" + name + "'") < 0))
