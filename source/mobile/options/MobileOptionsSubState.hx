@@ -63,6 +63,13 @@ class MobileOptionsSubState extends BaseOptionsMenu
 		#if android
 		option = new Option('Storage Type', 'Which folder Psych Engine should use?', 'storageType', STRING,storageTypes);
 		addOption(option);
+
+		option = new Option('Use P-Slice Folder',
+			'ON: .PSliceEngine folder. OFF: .QT+ folder.\nOnly for EXTERNAL storage. Restart the game.',
+			'usePSliceFolder', BOOL);
+		option.onChange = function()
+			File.saveContent(lime.system.System.applicationStorageDirectory + 'usepslicefolder.txt', Std.string(ClientPrefs.data.usePSliceFolder));
+		addOption(option);
 		#end
 
 		super();

@@ -18,8 +18,7 @@ import editors.MasterEditorMenu;
 import mikolka.compatibility.VsliceOptions;
 
 /**
- * Menú principal con la distribución de Psych Engine 1.0.4:
- * lista al centro, logros abajo a la izquierda y opciones a la derecha.
+ * Menú principal de Psych clásico: todas las opciones en una columna centrada.
  */
 @:access(mikolka.vslice.ui.MainMenuState)
 class PsychMenuState extends FlxBasic
@@ -47,18 +46,19 @@ class PsychMenuState extends FlxBasic
 		menuItems = new FlxTypedGroup<FlxSprite>();
 		host.add(menuItems);
 
-		var center:Array<String> = ['story_mode', 'freeplay', #if MODS_ALLOWED 'mods', #end 'credits'];
-		var top:Float = 90 + (4 - center.length) * 70;
-		for (i in 0...center.length)
-			addItem(center[i], top + i * 140).screenCenter(X);
-
-		#if ACHIEVEMENTS_ALLOWED
-		addItem('awards', 530).x = 40;
-		#end
-
-		// En táctil los botones B/C van abajo a la derecha, así que Options sube
-		var options = addItem('options', host.controls.mobileC ? 40 : 530);
-		options.x = FlxG.width - options.width - 40;
+		// Una sola columna, como en las primeras versiones de Psych
+		var list:Array<String> = [
+			'story_mode', 'freeplay', #if MODS_ALLOWED 'mods', #end #if ACHIEVEMENTS_ALLOWED 'awards', #end 'credits', 'options'
+		];
+		var step:Float = Math.min(118, 690 / list.length);
+		var top:Float = (FlxG.height - step * list.length) / 2;
+		for (i in 0...list.length)
+		{
+			var item = addItem(list[i], 0);
+			item.scale.set(0.75, 0.75);
+			item.updateHitbox();
+			item.setPosition((FlxG.width - item.width) / 2, top + step * i + (step - item.height) / 2);
+		}
 
 		if (curSelected >= menuItems.length)
 			curSelected = 0;
@@ -68,7 +68,7 @@ class PsychMenuState extends FlxBasic
 		changeItem();
 
 		#if TOUCH_CONTROLS_ALLOWED
-		host.addTouchPad('UP_DOWN', 'B_C');
+		host.addTouchPad('UP_DOWN', 'A_B_C'); // C abre los editores
 		#end
 	}
 

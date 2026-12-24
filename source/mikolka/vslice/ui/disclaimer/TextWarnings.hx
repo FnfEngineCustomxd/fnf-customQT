@@ -6,15 +6,14 @@ class OutdatedState extends WarningState
 {
 
 	public function new(newVersion:String,nextState:FlxState) {
-		final bro:String = #if mobile 'kiddo' #else 'bro' #end;
 		final escape:String = (controls.mobileC) ? 'B' : 'ESCAPE';
 
-		var guh = "Sup "+bro+", looks like you're running an   \n
-		outdated version of P-Slice Engine (" + MainMenuState.pSliceVersion + "),\n
-		please update to " + newVersion + "!\n
-		Press "+escape+" to proceed anyway.\n
+		var guh = "Oye, estás usando una versión\n
+		desactualizada de P-Slice Engine (" + MainMenuState.pSliceVersion + ").\n
+		¡Actualiza a la " + newVersion + "!\n
+		Pulsa "+escape+" para continuar de todos modos.\n
 		\n
-		Thank you for using the Engine!";
+		¡Gracias por usar el Engine!";
 		super(guh,() ->{
 			CoolUtil.browserLoad("https://github.com/Psych-Slice/P-Slice/releases");
 			if(onExit != null) onExit();
@@ -26,11 +25,11 @@ class FlashingState extends WarningState{
 
 		final enter:String = controls.mobileC ? 'A' : 'ENTER';
 		final escape:String = controls.mobileC ? 'B' : 'ESCAPE';
-		var text = 	"Hey, watch out!\n
-			This Mod contains some flashing lights!\n
-			Press " + enter + " to disable them now or go to Options Menu.\n
-			Press " + escape + " to ignore this message.\n
-			You've been warned!";
+		var text = "¡Cuidado!\n
+			¡Este mod tiene luces parpadeantes!\n
+			Pulsa " + enter + " para desactivarlas ahora o ve al menú de Opciones.\n
+			Pulsa " + escape + " para ignorar este mensaje.\n
+			¡Quedas advertido!";
 		super(text,() ->{
 			#if LEGACY_PSYCH
 			ClientPrefs.flashing = false;

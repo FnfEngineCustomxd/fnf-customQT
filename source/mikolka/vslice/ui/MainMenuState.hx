@@ -72,7 +72,9 @@ class MainMenuState extends MusicBeatState
 
 		psychVer.scrollFactor.set();
 		fnfVer.scrollFactor.set();
+		psychVer.visible = !ClientPrefs.data.watermark; // la marca de agua ocupa esa esquina
 		add(psychVer);
+		fnfVer.visible = !ClientPrefs.data.watermark; // la marca de agua ocupa esa esquina
 		add(fnfVer);
 
 		#if ACHIEVEMENTS_ALLOWED

@@ -249,6 +249,11 @@ class VisualsSettingsSubState extends BaseOptionsMenu
 		moveFps.setValue = function(value:Dynamic):Dynamic return value;
 		addOption(moveFps);
 
+		addOption(new Option('Engine Watermark',
+			'Shows the engine name in the corner of menus and songs.',
+			'watermark',
+			BOOL));
+
 		super();
 		add(notes);
 		add(splashes);

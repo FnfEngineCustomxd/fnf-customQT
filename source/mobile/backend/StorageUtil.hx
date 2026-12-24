@@ -126,6 +126,17 @@ enum abstract StorageType(String) from String to String
 	var INTERNAL = "INTERNAL";
 	var EXTERNAL = "EXTERNAL";
 
+	/**
+	 * Carpeta del almacenamiento externo: ".QT+" o la antigua de P-Slice.
+	 * Se guarda en un archivo porque la ruta se usa antes de cargar los ajustes.
+	 */
+	public static function folderName():String
+	{
+		var flag:String = lime.system.System.applicationStorageDirectory + 'usepslicefolder.txt';
+		var old:Bool = sys.FileSystem.exists(flag) && sys.io.File.getContent(flag) == 'true';
+		return old ? 'PSliceEngine' : 'QT+';
+	}
+
 	public static function fromStr(str:String):StorageType
 	{
 		try{
@@ -137,7 +148,7 @@ enum abstract StorageType(String) from String to String
 					INTERNAL_PATH;
 				case "EXTERNAL": 
 					if(EXTERNAL_PATH == null)
-						EXTERNAL_PATH = AndroidEnvironment.getExternalStorageDirectory() + '/.' + fileLocal;
+						EXTERNAL_PATH = AndroidEnvironment.getExternalStorageDirectory() + '/.' + folderName();
 					EXTERNAL_PATH;
 				default: 
 					if(INTERNAL_PATH == null)
@@ -155,7 +166,7 @@ enum abstract StorageType(String) from String to String
 	public static function fromStrForce(str:String):StorageType
 	{
 		final INTERNAL = forcedPath + 'Android/data/' + packageNameLocal + '/files';
-		final EXTERNAL = forcedPath + '.' + fileLocal;
+		final EXTERNAL = forcedPath + '.' + folderName();
 
 		return switch (str)
 		{

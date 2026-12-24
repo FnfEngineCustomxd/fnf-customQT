@@ -357,7 +357,7 @@ class PlayState extends MusicBeatState
 
 		// Niebla: cámara propia entre el escenario y el HUD
 		// La niebla cubre toda la pantalla: en calidad baja o con intensidad 0 ni se crea
-		if (ClientPrefs.data.fogShader && !ClientPrefs.data.lowQuality && ClientPrefs.data.fogIntensity > 0)
+		if (ClientPrefs.data.fogShader && !ClientPrefs.data.performanceMode && !ClientPrefs.data.lowQuality && ClientPrefs.data.fogIntensity > 0)
 		{
 			camFog = new FlxCamera();
 			camFog.bgColor.alpha = 0;
@@ -752,7 +752,19 @@ class PlayState extends MusicBeatState
 			add(msText);
 		}
 
+		backend.ScriptOptimizer.reset();
 		callOnScripts('onCreatePost');
+
+		var scriptFiles:Array<String> = [];
+		#if LUA_ALLOWED
+		for (script in luaArray)
+			scriptFiles.push(script.scriptName);
+		#end
+		#if HSCRIPT_ALLOWED
+		for (script in hscriptArray)
+			scriptFiles.push(script.origin);
+		#end
+		backend.ScriptOptimizer.precacheShaders(this, scriptFiles);
 
 		var splash:NoteSplash = new NoteSplash();
 		grpNoteSplashes.add(splash);
@@ -2041,6 +2053,7 @@ var allowDebugKeys:Bool = true;
 
 override public function update(elapsed:Float)
 {
+		backend.ScriptOptimizer.update(this);
 	if (fogSprite != null)
 	{
 		fogSprite.visible = ClientPrefs.data.fogShader;
@@ -4369,7 +4382,9 @@ public function callOnLuas(funcToCall:String, args:Array<Dynamic> = null, ignore
 		if (exclusions.contains(script.scriptName))
 			continue;
 
+		var started:Float = backend.ScriptOptimizer.start();
 		var myValue:Dynamic = script.call(funcToCall, args);
+		backend.ScriptOptimizer.add(script.scriptName, started);
 		if ((myValue == LuaUtils.Function_StopLua || myValue == LuaUtils.Function_StopAll)
 			&& !excludeValues.contains(myValue)
 			&& !ignoreStops)
@@ -4424,7 +4439,9 @@ public function callOnHScript(funcToCall:String, args:Array<Dynamic> = null, ?ig
 
 		try
 		{
+			var started:Float = backend.ScriptOptimizer.start();
 			var callValue = script.call(funcToCall, args);
+			backend.ScriptOptimizer.add(script.origin, started);
 			if (callValue == null) // Iris ya mostró el error
 			{
 				if (backend.ScriptGuard.fail('${script.origin}:$funcToCall', 'runtime error'))

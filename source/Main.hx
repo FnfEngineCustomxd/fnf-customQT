@@ -289,6 +289,7 @@ class Main extends Sprite
 		// Nieve global (se activa/desactiva con ClientPrefs.data.menuSnow)
 		snowOverlay = new SnowOverlay();
 		FlxG.game.addChild(snowOverlay);
+		FlxG.game.addChild(new objects.EngineWatermark());
 
 		trace("Finishing up..");
 		debugDisplay = new FunkinDebugDisplay(10, 10, 0xFFFFFF);

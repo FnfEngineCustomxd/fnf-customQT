@@ -469,7 +469,7 @@ class TitleState extends MusicBeatState
 					FlxG.sound.music.onComplete = moveToAttract;
 					#end
 					FlxG.sound.music.fadeIn(4, 0, 0.7);
-				case 17:
+				case 19: // deja ver "QT++ Engine" antes de cerrar la intro
 					skipIntro();
 			}
 		}

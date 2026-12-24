@@ -37,8 +37,44 @@ class KBEffects
 			gl_FragColor = vec4(color, base.a);
 		}';
 
-	var shader:ErrorHandledRuntimeShader;
+	// V2: onda de choque desde el centro, líneas de escaneo y desaturado
+	static final FRAGMENT_V2:String = '
+		#pragma header
+		uniform float amount;
+		uniform float glitch;
+		uniform float time;
+		uniform float wave;
+		uniform vec3 tint;
+
+		void main()
+		{
+			vec2 uv = openfl_TextureCoordv;
+			vec2 d = uv - 0.5;
+			float dist = length(d);
+			float ring = (1.0 - smoothstep(0.0, 0.09, abs(dist - wave * 0.85))) * (1.0 - wave);
+			vec2 dir = d / max(dist, 0.001);
+
+			uv -= dir * ring * 0.045;
+			uv.x += sin(uv.y * 90.0 + time * 35.0) * glitch * 0.006;
+
+			vec2 off = dir * ring * 0.018;
+			vec4 base = flixel_texture2D(bitmap, uv);
+			float r = flixel_texture2D(bitmap, uv + off).r;
+			float b = flixel_texture2D(bitmap, uv - off).b;
+			vec3 color = vec3(r, base.g, b);
+
+			float gray = dot(color, vec3(0.299, 0.587, 0.114));
+			color = mix(color, vec3(gray), amount * 0.55);
+			color *= 1.0 - amount * 0.18 * step(0.5, fract(uv.y * 180.0));
+			color += tint * ring * 0.8 * base.a;
+			gl_FragColor = vec4(color, base.a);
+		}';
+
+	var shader:ErrorHandledRuntimeShader; // V1
+	var shaderV2:ErrorHandledRuntimeShader;
 	var filter:ShaderFilter;
+	var filterV2:ShaderFilter;
+	var wave:Float = 1;
 	var active:Bool = false;
 	#end
 
@@ -57,9 +93,17 @@ class KBEffects
 		#if (!flash && sys)
 		if (ClientPrefs.data.shaders && ClientPrefs.data.flashing)
 		{
-			shader = new ErrorHandledRuntimeShader('kbEffects', FRAGMENT, null);
-			filter = new ShaderFilter(shader);
-			shader.setFloatArray('tint', [0.8, 0, 0]);
+			if (ClientPrefs.data.kbShaderV1)
+			{
+				shader = new ErrorHandledRuntimeShader('kbEffects', FRAGMENT, null);
+				filter = new ShaderFilter(shader);
+			}
+			if (ClientPrefs.data.kbShaderV2)
+			{
+				shaderV2 = new ErrorHandledRuntimeShader('kbEffectsV2', FRAGMENT_V2, null);
+				filterV2 = new ShaderFilter(shaderV2);
+			}
+			setTint([0.8, 0, 0]);
 		}
 		#end
 	}
@@ -92,6 +136,7 @@ class KBEffects
 		sprite.updateHitbox();
 		sprite.antialiasing = true;
 		sprite.cameras = [camera];
+		sprite.visible = ClientPrefs.data.kbVignette;
 		sprite.alpha = 0;
 		return sprite;
 	}
@@ -107,8 +152,7 @@ class KBEffects
 		if (vignette != null && vignette.ID == GENERATED)
 			vignette.color = color;
 		#if (!flash && sys)
-		if (shader != null)
-			shader.setFloatArray('tint', [((color >> 16) & 0xFF) / 255, ((color >> 8) & 0xFF) / 255, (color & 0xFF) / 255]);
+		setTint([((color >> 16) & 0xFF) / 255, ((color >> 8) & 0xFF) / 255, (color & 0xFF) / 255]);
 		#end
 	}
 
@@ -172,24 +216,34 @@ class KBEffects
 	{
 		amount = Math.max(amount, strength);
 		glitch = Math.max(glitch, distortion);
+		#if (!flash && sys)
+		wave = 0;
+		#end
 	}
 
 	public function update(elapsed:Float):Void
 	{
 		#if (!flash && sys)
-		if (shader == null)
+		if (shader == null && shaderV2 == null)
 			return;
 		time = (time + elapsed) % 60;
 		amount = Math.max(0, amount - 1.6 * elapsed);
 		glitch = Math.max(0, glitch - 2.5 * elapsed);
+		wave = Math.min(1, wave + 2.2 * elapsed);
 
 		// El filtro solo existe mientras hay efecto, para no gastar GPU
 		var wanted:Bool = amount > 0 || glitch > 0;
 		if (wanted)
 		{
-			shader.setFloat('amount', amount);
-			shader.setFloat('glitch', glitch);
-			shader.setFloat('time', time);
+			for (s in [shader, shaderV2])
+				if (s != null)
+				{
+					s.setFloat('amount', amount);
+					s.setFloat('glitch', glitch);
+					s.setFloat('time', time);
+				}
+			if (shaderV2 != null)
+				shaderV2.setFloat('wave', wave);
 		}
 		if (wanted != active)
 			toggle(wanted);
@@ -197,13 +251,24 @@ class KBEffects
 	}
 
 	#if (!flash && sys)
+	function setTint(rgb:Array<Float>):Void
+	{
+		for (s in [shader, shaderV2])
+			if (s != null)
+				s.setFloatArray('tint', rgb);
+	}
+
 	function toggle(on:Bool):Void
 	{
 		active = on;
 		var list:Array<BitmapFilter> = game.camGame.filters != null ? game.camGame.filters.copy() : [];
-		list.remove(filter);
-		if (on)
-			list.push(filter);
+		for (f in [filter, filterV2])
+			if (f != null)
+			{
+				list.remove(f);
+				if (on)
+					list.push(f);
+			}
 		game.camGame.filters = list;
 	}
 	#end

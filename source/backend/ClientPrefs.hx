@@ -134,6 +134,14 @@ import states.InitState;
 	public var ratingOffset:Int = 0;
 	public var showMs:Bool = false;
 	public var safeScripts:Bool = true;
+	public var watermark:Bool = true;
+	public var usePSliceFolder:Bool = false; // false = carpeta .QT+
+	public var scriptHelper:Bool = false; // avisa de scripts lentos y precompila shaders
+	public var performanceMode:Bool = false; // apaga efectos sin cambiar los demás ajustes
+	public var kbDodgeTiming:String = 'Normal'; // Easy, Normal, Hard
+	public var kbShaderV1:Bool = true;
+	public var kbShaderV2:Bool = false;
+	public var kbVignette:Bool = true;
 	public var kbVignetteColor:Bool = false; // viñeta del color de la alerta
 	public var disabledAssets:Array<String> = []; // carpetas apagadas (AssetToggles)
 	public var hudStyle:String = 'Psych';

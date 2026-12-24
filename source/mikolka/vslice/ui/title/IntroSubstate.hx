@@ -66,9 +66,9 @@ class IntroSubstate extends MusicBeatSubstate
 		{
 
 			case 2:
-				createCoolText(['Funkin Crew Inc', 'Shadow Mario', 'mikolka9144']);
+				createCoolText(["Funkin' Crew Inc", 'Shadow Mario', 'JozxitoTk Team']);
 			case 4:
-				addMoreText('present');
+				addMoreText('Present');
 			case 5:
 				deleteCoolText();
 			case 6:
@@ -91,6 +91,9 @@ class IntroSubstate extends MusicBeatSubstate
 				addMoreText('Night');
 			case 16:
 				addMoreText('Funkin'); // credTextShit.text += '\nFunkin';
+			case 17:
+				deleteCoolText();
+				createCoolText(['QT++ Engine']);
 
 
 		}

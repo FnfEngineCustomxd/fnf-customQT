@@ -76,6 +76,26 @@ class KBDodgeSettingsSubState extends BaseOptionsMenu
 		moveAlerts = actionOption('Move Alerts', 'Choose where the alerts appear.');
 		moveSaws = actionOption('Move Sawblades', 'Choose where the sawblades appear.');
 
+		addOption(new Option('Dodge Timing',
+			'How forgiving the dodge is.\nEasy lasts longer, Hard needs precision.',
+			'kbDodgeTiming',
+			STRING, ['Easy', 'Normal', 'Hard']));
+
+		addOption(new Option('KB Shader V1',
+			'The first alert and sawblade shader.\nNeeds Shaders and Flashing Lights.',
+			'kbShaderV1',
+			BOOL));
+
+		addOption(new Option('KB Shader V2',
+			'Shockwave and scanlines shader.\nNeeds Shaders and Flashing Lights.',
+			'kbShaderV2',
+			BOOL));
+
+		addOption(new Option('KB Vignettes',
+			'Turns the alert vignettes on or off.',
+			'kbVignette',
+			BOOL));
+
 		addOption(new Option('Vignette Alert Color',
 			'The vignette takes the color of the alert.\nTurn it off if you get lag.',
 			'kbVignetteColor',

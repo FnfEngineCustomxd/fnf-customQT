@@ -44,8 +44,17 @@ class KBDodgeAssist
 		lastTick = time;
 	}
 
+	/** Duración del esquive según "Dodge Timing" y, encima, el Dodge Buff. */
 	public function duration(base:Float):Float
-		return enabled ? base + EXTRA_DURATION : base;
+	{
+		var scaled:Float = base * switch (ClientPrefs.data.kbDodgeTiming)
+		{
+			case 'Easy': 1.6;
+			case 'Hard': 0.7;
+			default: 1.0;
+		}
+		return enabled ? scaled + EXTRA_DURATION : scaled;
+	}
 
 	public function dodged():Void
 		lastDodge = now();

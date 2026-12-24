@@ -15,6 +15,11 @@ class OtherSettingsSubState extends BaseOptionsMenu
 			BOOL);
 		addOption(option);
 
+		addOption(new Option('Script & Shader Helper',
+			'Warns about slow scripts and prepares song shaders\nat the start to reduce stutters.',
+			'scriptHelper',
+			BOOL));
+
 		super();
 	}
 }
