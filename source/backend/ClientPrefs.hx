@@ -46,6 +46,12 @@ import states.InitState;
 	public var splashAlpha:Float = 0.6;
 	public var holdSplashAlpha:Float = 0.6;
 	public var lowQuality:Bool = false;
+	// Submenú Optimization
+	public var noteSplashes:Bool = true;
+	public var optSplashRecycle:Bool = true;
+	public var optIconScale:Bool = true;
+	public var optSimpleRating:Bool = false;
+	public var optScriptSkip:Bool = true;
 	public var shaders:Bool = true;
 	public var cacheOnGPU:Bool = #if !switch false #else true #end; //From Stilic (I think he hates us actually)
 	public var cacheOnCPU:Bool = #if android false #else true #end;

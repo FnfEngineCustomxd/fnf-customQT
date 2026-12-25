@@ -2023,7 +2023,6 @@ function resyncVocals():Void
 	if (finishTimer != null)
 		return;
 
-	trace('resynced vocals at ' + Math.floor(Conductor.songPosition));
 
 	FlxG.sound.music.play();
 	#if FLX_PITCH FlxG.sound.music.pitch = playbackRate; #end
@@ -2080,12 +2079,17 @@ override public function update(elapsed:Float)
 	}
 	else
 		FlxG.camera.followLerp = 0;
-	callOnScripts('onUpdate', [elapsed]);
+	var runScripts:Bool = !ClientPrefs.data.optScriptSkip || hasScripts();
+	if (runScripts)
+		callOnScripts('onUpdate', [elapsed]);
 
 	super.update(elapsed);
 
-	setOnScripts('curDecStep', curDecStep);
-	setOnScripts('curDecBeat', curDecBeat);
+	if (runScripts)
+	{
+		setOnScripts('curDecStep', curDecStep);
+		setOnScripts('curDecBeat', curDecBeat);
+	}
 
 	if (botplayTxt != null && botplayTxt.visible)
 	{
@@ -2174,7 +2178,6 @@ override public function update(elapsed:Float)
 	{
 		health = 0;
 		deathReason = 'You die by pressing Reset';
-		trace("RESET = True");
 	}
 	doDeathCheck();
 
@@ -2290,8 +2293,11 @@ override public function update(elapsed:Float)
 	}
 	#end
 
-	setOnScripts('botPlay', cpuControlled);
-	callOnScripts('onUpdatePost', [elapsed]);
+	if (runScripts)
+	{
+		setOnScripts('botPlay', cpuControlled);
+		callOnScripts('onUpdatePost', [elapsed]);
+	}
 
 	#if debug
 	if (FlxG.keys.justPressed.F1)
@@ -2303,15 +2309,40 @@ override public function update(elapsed:Float)
 }
 
 // Health icon updaters
+function hasScripts():Bool
+{
+	#if LUA_ALLOWED
+	if (luaArray.length > 0)
+		return true;
+	#end
+	#if HSCRIPT_ALLOWED
+	if (hscriptArray.length > 0)
+		return true;
+	#end
+	return false;
+}
+
 public dynamic function updateIconsScale(elapsed:Float)
 {
-	var mult:Float = FlxMath.lerp(1, iconP1.scale.x, Math.exp(-elapsed * 9 * playbackRate));
-	iconP1.scale.set(mult, mult);
-	iconP1.updateHitbox();
+	// En reposo (escala 1) no hace falta recalcular nada
+	if (!ClientPrefs.data.optIconScale || iconP1.scale.x != 1)
+	{
+		var mult1:Float = FlxMath.lerp(1, iconP1.scale.x, Math.exp(-elapsed * 9 * playbackRate));
+		if (ClientPrefs.data.optIconScale && Math.abs(mult1 - 1) < 0.001)
+			mult1 = 1;
+		iconP1.scale.set(mult1, mult1);
+		iconP1.updateHitbox();
+	}
 
-	var mult:Float = FlxMath.lerp(1, iconP2.scale.x, Math.exp(-elapsed * 9 * playbackRate));
-	iconP2.scale.set(mult, mult);
-	iconP2.updateHitbox();
+	// En reposo (escala 1) no hace falta recalcular nada
+	if (!ClientPrefs.data.optIconScale || iconP2.scale.x != 1)
+	{
+		var mult2:Float = FlxMath.lerp(1, iconP2.scale.x, Math.exp(-elapsed * 9 * playbackRate));
+		if (ClientPrefs.data.optIconScale && Math.abs(mult2 - 1) < 0.001)
+			mult2 = 1;
+		iconP2.scale.set(mult2, mult2);
+		iconP2.updateHitbox();
+	}
 }
 
 public dynamic function updateIconsPosition()
@@ -4112,10 +4143,14 @@ public function spawnNoteSplashOnNote(note:Note)
 
 public function spawnNoteSplash(note:Note, strum:StrumNote)
 {
-	var splash:NoteSplash = new NoteSplash();
+	if (!ClientPrefs.data.noteSplashes || (note != null && note.noteSplashData.disabled))
+		return;
+
+	var splash:NoteSplash = ClientPrefs.data.optSplashRecycle ? grpNoteSplashes.recycle(NoteSplash) : new NoteSplash();
 	splash.babyArrow = strum;
 	splash.spawnSplashNote(note);
-	grpNoteSplashes.add(splash);
+	if (grpNoteSplashes.members.indexOf(splash) < 0)
+		grpNoteSplashes.add(splash);
 }
 
 override function destroy()

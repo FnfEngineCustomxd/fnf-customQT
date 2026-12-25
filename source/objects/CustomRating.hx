@@ -153,6 +153,11 @@ class CustomRating extends FlxSpriteGroup
 
 	function bounce(spr:FlxSprite, scale:Float, force:Float)
 	{
+		if (ClientPrefs.data.optSimpleRating)
+		{
+			spr.scale.set(scale, scale);
+			return;
+		}
 		spr.scale.set(scale * force, scale * force);
 		FlxTween.tween(spr.scale, {x: scale, y: scale}, 0.3, {ease: FlxEase.circOut});
 	}

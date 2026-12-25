@@ -12,6 +12,7 @@ class OptionsState extends MusicBeatState
 		'Controls',
 		'Adjust Delay and Combo',
 		'Graphics',
+		'Optimization',
 		'Visuals',
 		'Gameplay',
 		'KB Dodge',
@@ -52,6 +53,8 @@ class OptionsState extends MusicBeatState
 				}
 				else
 					openSubState(new options.ControlsSubState());
+			case 'Optimization':
+				openSubState(new options.OptimizationSubState());
 			case 'Graphics':
 				openSubState(new options.GraphicsSettingsSubState());
 			case 'Visuals':
