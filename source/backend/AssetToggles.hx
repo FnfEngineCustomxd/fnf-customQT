@@ -95,12 +95,55 @@ class AssetToggles
 		apply();
 	}
 
+	/** Prefijo de las entradas que apagan un solo script o shader. */
+	public static inline var FILE:String = 'file:';
+
+	/** "file:ruta" sin extensión (así .lua/.hx y .frag/.vert van juntos), o null si no es script. */
+	static function fileKey(path:String):String
+	{
+		for (ext in ['.lua', '.hx', '.hxs', '.hxc', '.frag', '.vert'])
+			if (path.endsWith(ext))
+				return FILE + path.substr(0, path.length - ext.length);
+		return null;
+	}
+
+	public static function scriptFiles():Array<String>
+	{
+		var found:Array<String> = [];
+		for (path in list())
+		{
+			var key:String = path.startsWith('assets/') ? fileKey(path) : null;
+			if (key != null && found.indexOf(key) == -1)
+				found.push(key);
+		}
+		found.sort(Reflect.compare);
+		return found;
+	}
+
+	public static function isHiddenFile(path:String):Bool
+	{
+		var key:String = fileKey(path);
+		return key != null && !isEnabled(key);
+	}
+
+	/** true si esa carpeta del engine está apagada. */
+	public static function isHiddenFolder(directory:String):Bool
+	{
+		if (!directory.endsWith('/'))
+			directory += '/';
+		var group:String = groupOf(directory + 'x');
+		return group != null && !isEnabled(group);
+	}
+
 	public static function apply():Void
 	{
 		var off:Map<String, Bool> = [for (group in ClientPrefs.data.disabledAssets) group => true];
 		NativeFileSystem.openFlAssets = list().filter(function(path)
 		{
 			var group:String = groupOf(path);
+			var key:String = fileKey(path);
+			if (key != null && off.exists(key))
+				return false;
 			if (off.exists(IMAGES) && isOptionalImage(path, group))
 				return false;
 			return group == null || !off.exists(group);

@@ -97,7 +97,7 @@ class ChartingState extends MusicBeatState implements PsychUIEventHandler.PsychU
 	public static var SHOW_EVENT_COLUMN = true;
 	public static var GRID_COLUMNS_PER_PLAYER = 4;
 	public static var GRID_PLAYERS = 2;
-	public static var GRID_SIZE = 40;
+	public static var GRID_SIZE = #if mobile 56 #else 40 #end; // celdas más grandes en el teléfono
 	final BACKUP_EXT = 'bkp';
 
 	public var quantizations:Array<Int> = [
@@ -565,6 +565,7 @@ class ChartingState extends MusicBeatState implements PsychUIEventHandler.PsychU
 
 		#if TOUCH_CONTROLS_ALLOWED
 		addTouchPad('LEFT_FULL', 'CHART_EDITOR');
+		if(controls.mobileC) buildToolbar();
 		#end
 
 		super.create();
@@ -1201,6 +1202,9 @@ class ChartingState extends MusicBeatState implements PsychUIEventHandler.PsychU
 				#if TOUCH_CONTROLS_ALLOWED
 				justPressed_Z = justPressed_Z || touchPad.buttonV.justPressed;
 				justPressed_X = justPressed_X || touchPad.buttonD.justPressed;
+				var pinch:Int = updatePinch();
+				justPressed_Z = justPressed_Z || pinch < 0;
+				justPressed_X = justPressed_X || pinch > 0;
 				#end
 				if(FlxG.keys.justPressed.LEFT != FlxG.keys.justPressed.RIGHT) //Lower/Higher quant
 				{
@@ -1303,9 +1307,12 @@ class ChartingState extends MusicBeatState implements PsychUIEventHandler.PsychU
 		#if TOUCH_CONTROLS_ALLOWED
 		if (controls.mobileC)
 		{
+			updateToolbar();
 			for (touch in FlxG.touches.list)
 			{
 				if(touch.justPressed && (touch.overlaps(mainBox,camUI) || touch.overlaps(infoBox,camUI)))
+					ignoreClickForThisFrame = true;
+				if(activeTouches() >= 2) // pellizco: no colocar ni borrar notas
 					ignoreClickForThisFrame = true;
 		
 				var minX:Float = gridBg.x;
@@ -1424,41 +1431,9 @@ class ChartingState extends MusicBeatState implements PsychUIEventHandler.PsychU
 							var closest = closeNotes[0];
 							if(closest != null && (!closest.isEvent || !lockedEvents))
 							{
-								if(holdingAlt) // Select Note/Event
-								{
-									var sel = selectedNotes.copy();
-									if(!selectedNotes.contains(closest))
-									{
-										selectedNotes.push(closest);
-										addUndoAction(SELECT_NOTE, {old: sel, current: selectedNotes.copy()});
-									}
-									else if(!holdingAlt)
-									{
-										resetSelectedNotes();
-										selectedNotes = sel.copy();
-										selectedNotes.remove(closest);
-										addUndoAction(SELECT_NOTE, {old: sel, current: selectedNotes.copy()});
-									}
-		
-									trace('Notes selected: ' + selectedNotes.length);
-								}
-								else if(!FlxG.keys.pressed.CONTROL) // Remove Note/Event
-								{
-									var kind:String = !closest.isEvent ? 'note' : 'event';
-									trace('Removed $kind at time: ${closest.strumTime}');
-									if(!closest.isEvent)
-										notes.remove(closest);
-									else
-										events.remove(cast (closest, EventMetaNote));
-		
-									selectedNotes.remove(closest);
-									curRenderedNotes.remove(closest, true);
-									addUndoAction(DELETE_NOTE, !closest.isEvent ? {notes: [closest]} : {events: [closest]});
-								}
-								if(selectedNotes.length == 1) onSelectNote();
-								forceDataUpdate = true;
+								touchNote(closest);
 							}
-							else if(!holdingAlt && touch.y >= gridBg.y && touch.y < gridBg.y + gridBg.height) // Add note
+							else if(!holdingAlt && !selectMode && touch.y >= gridBg.y && touch.y < gridBg.y + gridBg.height) // Add note
 							{
 								var strumTime:Float = (diffY / GRID_SIZE * Conductor.stepCrochet / curZoom) + cachedSectionTimes[curSec];
 								if(noteData >= 0)
@@ -1489,6 +1464,7 @@ class ChartingState extends MusicBeatState implements PsychUIEventHandler.PsychU
 		
 									selectedNotes.push(noteAdded);
 									addUndoAction(ADD_NOTE, {notes: [noteAdded]});
+									beginSustainDrag(noteAdded);
 								}
 								else if(!lockedEvents)
 								{
@@ -1714,6 +1690,7 @@ class ChartingState extends MusicBeatState implements PsychUIEventHandler.PsychU
 	
 								selectedNotes.push(noteAdded);
 								addUndoAction(ADD_NOTE, {notes: [noteAdded]});
+								beginSustainDrag(noteAdded);
 							}
 							else if(!lockedEvents)
 							{
@@ -1757,6 +1734,7 @@ class ChartingState extends MusicBeatState implements PsychUIEventHandler.PsychU
 		}
 		#end
 
+		updateSustainDrag(elapsed);
 		ignoreClickForThisFrame = false;
 
 		if(Conductor.songPosition != lastTime || forceDataUpdate)
@@ -1947,6 +1925,229 @@ class ChartingState extends MusicBeatState implements PsychUIEventHandler.PsychU
 		}
 		return dataCopy;
 	}
+
+	// --- Nota larga: mantener y arrastrar hacia abajo ---
+	var dragNote:MetaNote;
+	var dragTime:Float = 0;
+	var dragStartY:Float = 0;
+	var dragMoved:Bool = false;
+	var dragIsNew:Bool = false;
+	var deleteOnRelease:Bool = false;
+
+	function beginSustainDrag(note:MetaNote, isNew:Bool = true)
+	{
+		dragNote = note;
+		dragTime = 0;
+		dragStartY = Math.NaN;
+		dragMoved = false;
+		dragIsNew = isNew;
+		deleteOnRelease = false;
+	}
+
+	function updateSustainDrag(elapsed:Float)
+	{
+		if(dragNote == null) return;
+
+		var held:Bool = FlxG.mouse.pressed;
+		var pointerY:Float = FlxG.mouse.y;
+		#if TOUCH_CONTROLS_ALLOWED
+		if(controls.mobileC)
+		{
+			held = false;
+			for (touch in FlxG.touches.list)
+				if(touch.pressed)
+				{
+					held = true;
+					pointerY = touch.y;
+					break;
+				}
+		}
+		#end
+		dragTime += elapsed;
+		if(!held || isMovingNotes || !dragNote.exists || !selectedNotes.contains(dragNote))
+		{
+			// Segundo toque sin arrastrar: borrar
+			if(deleteOnRelease && !dragMoved && dragNote.exists)
+				deleteTapped(dragNote);
+			dragNote = null;
+			return;
+		}
+
+		if(Math.isNaN(dragStartY)) dragStartY = pointerY;
+		// Un toque sin mover no cambia la longitud
+		if(Math.abs(pointerY - dragStartY) > GRID_SIZE * 0.4) dragMoved = true;
+		if(!dragMoved || dragNote.isEvent) return;
+
+		var dist:Float = pointerY - dragNote.chartY;
+		var step:Float = cachedSectionCrochets[curSec] / 4;
+		var length:Float = dist < GRID_SIZE ? 0 : Math.floor(dist / (GRID_SIZE * curZoom)) * step;
+		if(length != dragNote.sustainLength)
+		{
+			dragNote.setSustainLength(length, step, curZoom);
+			susLengthStepper.value = dragNote.sustainLength;
+		}
+	}
+
+	// --- Móvil: 1er toque selecciona, 2º borra; en modo ELEGIR se marcan varias ---
+	var selectMode:Bool = false;
+
+	function touchNote(note:MetaNote)
+	{
+		var old = selectedNotes.copy();
+		var wasSelected:Bool = selectedNotes.contains(note);
+		if(selectMode)
+		{
+			if(wasSelected)
+			{
+				note.colorTransform.redMultiplier = note.colorTransform.greenMultiplier = note.colorTransform.blueMultiplier = 1;
+				selectedNotes.remove(note);
+			}
+			else selectedNotes.push(note);
+			addUndoAction(SELECT_NOTE, {old: old, current: selectedNotes.copy()});
+		}
+		else
+		{
+			if(!wasSelected)
+			{
+				resetSelectedNotes();
+				selectedNotes.push(note);
+				addUndoAction(SELECT_NOTE, {old: old, current: selectedNotes.copy()});
+			}
+			beginSustainDrag(note, false);
+			deleteOnRelease = wasSelected;
+		}
+		if(selectedNotes.length == 1) onSelectNote();
+		forceDataUpdate = true;
+	}
+
+	function deleteTapped(note:MetaNote)
+	{
+		if(!note.isEvent)
+			notes.remove(note);
+		else
+			events.remove(cast (note, EventMetaNote));
+		selectedNotes.remove(note);
+		curRenderedNotes.remove(note, true);
+		addUndoAction(DELETE_NOTE, !note.isEvent ? {notes: [note]} : {events: [note]});
+		onSelectNote();
+		softReloadNotes();
+		forceDataUpdate = true;
+	}
+
+	// --- Móvil: botones grandes arriba de la cuadrícula ---
+	var toolButtons:Array<FlxSprite> = [];
+	var toolTexts:Array<FlxText> = [];
+
+	function buildToolbar()
+	{
+		var widths:Array<Int> = [170, 130, 60, 250];
+		var x:Float = (FlxG.width - (170 + 130 + 60 + 250 + 24)) / 2;
+		for (width in widths)
+		{
+			var button = new FlxSprite(x, 28).makeGraphic(width, 50, 0xDD222233);
+			button.scrollFactor.set();
+			button.cameras = [camUI];
+			add(button);
+			toolButtons.push(button);
+
+			var text = new FlxText(x, 43, width, '', 18);
+			text.alignment = CENTER;
+			text.scrollFactor.set();
+			text.cameras = [camUI];
+			add(text);
+			toolTexts.push(text);
+			x += width + 8;
+		}
+	}
+
+	function updateToolbar()
+	{
+		if(toolButtons.length < 4) return;
+
+		for (touch in FlxG.touches.list)
+		{
+			if(!touch.justPressed || touch.overlaps(mainBox, camUI) || touch.overlaps(infoBox, camUI)) continue;
+
+			for (i => button in toolButtons)
+			{
+				if(!touch.overlaps(button, camUI)) continue;
+
+				ignoreClickForThisFrame = true;
+				switch(i)
+				{
+					case 0:
+						selectMode = !selectMode;
+					case 1:
+						curQuant = quantizations[(quantizations.indexOf(curQuant) + 1) % quantizations.length];
+						forceDataUpdate = true;
+					default:
+						if(eventsList != null && eventsList.length > 0)
+						{
+							var index:Int = Std.int(Math.max(eventDropDown.selectedIndex, 0)) + (i == 2 ? -1 : 1);
+							eventDropDown.selectedIndex = (index + eventsList.length) % eventsList.length;
+						}
+				}
+			}
+		}
+
+		var eventName:String = '';
+		if(eventsList != null && eventsList.length > 0)
+			eventName = eventsList[Std.int(Math.max(eventDropDown.selectedIndex, 0))][0];
+		var labels:Array<String> = [
+			selectMode ? 'MODO: ELEGIR' : 'MODO: PONER',
+			'SNAP $curQuant',
+			'<',
+			(eventName == '' ? '(sin evento)' : eventName) + '  >'
+		];
+		for (i => text in toolTexts)
+			if(text.text != labels[i]) text.text = labels[i];
+	}
+
+	#if TOUCH_CONTROLS_ALLOWED
+	// --- Zoom con dos dedos ---
+	var pinchDistance:Float = 0;
+
+	function activeTouches():Int
+	{
+		var count:Int = 0;
+		for (touch in FlxG.touches.list)
+			if(touch.pressed) count++;
+		return count;
+	}
+
+	/** -1 = alejar, 1 = acercar, 0 = nada. */
+	function updatePinch():Int
+	{
+		var points = [for (touch in FlxG.touches.list) if(touch.pressed) touch];
+		if(points.length < 2)
+		{
+			pinchDistance = 0;
+			return 0;
+		}
+
+		// El primer dedo acaba de poner una nota sin querer: se quita
+		if(dragNote != null && dragTime < 0.3)
+		{
+			dragNote = null;
+			undo();
+		}
+
+		var dx:Float = points[0].viewX - points[1].viewX;
+		var dy:Float = points[0].viewY - points[1].viewY;
+		var distance:Float = Math.sqrt(dx * dx + dy * dy);
+		if(pinchDistance <= 0)
+		{
+			pinchDistance = distance;
+			return 0;
+		}
+		if(Math.abs(distance - pinchDistance) < 80)
+			return 0;
+
+		var result:Int = distance > pinchDistance ? 1 : -1;
+		pinchDistance = distance;
+		return result;
+	}
+	#end
 
 	function updateScrollY()
 	{

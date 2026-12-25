@@ -184,12 +184,18 @@ class NativeFileSystem
 		}
 		#end
 
+		// Carpeta apagada en "Engine Assets": tampoco se lee desde el disco
+		if (!isModded && backend.AssetToggles.isHiddenFolder(directory))
+			return [];
+
 		#if NATIVE_LOOKUP
 		var testdir = getPathLike(directory);
 		if (testdir != null)
 		{
 			try{
 			var result = FileSystem.readDirectory(testdir);
+			if (!isModded)
+				result = result.filter(file -> !backend.AssetToggles.isHiddenFile(haxe.io.Path.addTrailingSlash(directory) + file));
 			return result;
 			}
 			catch(x:Exception){
