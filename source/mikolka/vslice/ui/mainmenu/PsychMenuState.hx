@@ -190,7 +190,7 @@ class PsychMenuState extends FlxBasic
 
 	function openFreeplay()
 	{
-		if (ClientPrefs.data.oldFreeplay)
+		if (ClientPrefs.data.oldFreeplay || !FreeplayState.available())
 		{
 			MusicBeatState.switchState(new FreeplayStatePsych());
 			return;

@@ -158,7 +158,9 @@ class ChartingState extends MusicBeatState implements PsychUIEventHandler.PsychU
 	var zoomList:Array<Float> = [
 		0.25,
 		0.5,
+		0.75,
 		1,
+		1.5,
 		2,
 		3,
 		4,
@@ -1215,44 +1217,7 @@ class ChartingState extends MusicBeatState implements PsychUIEventHandler.PsychU
 					forceDataUpdate = true;
 				}
 				else if(justPressed_Z != justPressed_X) //Decrease/Increase Zoom
-				{
-					if(justPressed_Z)
-						curZoom = zoomList[Std.int(Math.max(zoomList.indexOf(curZoom) - 1, 0))];
-					else
-						curZoom = zoomList[Std.int(Math.min(zoomList.indexOf(curZoom) + 1, zoomList.length - 1))];
-	
-					notes.sort(PlayState.sortByTime);
-					var noteSec:Int = 0;
-					var nextSectionTime:Float = cachedSectionTimes[noteSec + 1];
-					var curSectionTime:Float = cachedSectionTimes[noteSec];
-					for (num => note in notes)
-					{
-						if(note == null) continue;
-			
-						while(cachedSectionTimes[noteSec + 1] <= note.strumTime)
-						{
-							noteSec++;
-							nextSectionTime = cachedSectionTimes[noteSec + 1];
-							curSectionTime = cachedSectionTimes[noteSec];
-						}
-						positionNoteYOnTime(note, noteSec);
-						note.updateSustainToZoom(cachedSectionCrochets[noteSec] / 4, curZoom);
-					}
-	
-					for (event in events)
-					{
-						var secNum:Int = 0;
-						for (time in cachedSectionTimes)
-						{
-							if(time > event.strumTime) break;
-							secNum++;
-						}
-						positionNoteYOnTime(event, secNum);
-					}
-					loadSection();
-					showOutput('Zoom: ${Math.round(curZoom * 100)}%');
-					updateScrollY();
-				}
+					changeZoom(justPressed_Z ? -1 : 1);
 			}
 		}
 
@@ -1302,7 +1267,7 @@ class ChartingState extends MusicBeatState implements PsychUIEventHandler.PsychU
 			selectionBox.visible = true;
 			updateSelectionBox();
 		}
-		if(FlxG.mouse.justPressed && (FlxG.mouse.overlaps(mainBox,camUI) || FlxG.mouse.overlaps(infoBox,camUI)))
+		if(FlxG.mouse.justPressed && ((mainBox.visible && FlxG.mouse.overlaps(mainBox,camUI)) || (infoBox.visible && FlxG.mouse.overlaps(infoBox,camUI))))
 			ignoreClickForThisFrame = true;
 		#if TOUCH_CONTROLS_ALLOWED
 		if (controls.mobileC)
@@ -1310,7 +1275,7 @@ class ChartingState extends MusicBeatState implements PsychUIEventHandler.PsychU
 			updateToolbar();
 			for (touch in FlxG.touches.list)
 			{
-				if(touch.justPressed && (touch.overlaps(mainBox,camUI) || touch.overlaps(infoBox,camUI)))
+				if(touch.justPressed && ((mainBox.visible && touch.overlaps(mainBox,camUI)) || (infoBox.visible && touch.overlaps(infoBox,camUI))))
 					ignoreClickForThisFrame = true;
 				if(activeTouches() >= 2) // pellizco: no colocar ni borrar notas
 					ignoreClickForThisFrame = true;
@@ -2038,69 +2003,167 @@ class ChartingState extends MusicBeatState implements PsychUIEventHandler.PsychU
 	var toolButtons:Array<FlxSprite> = [];
 	var toolTexts:Array<FlxText> = [];
 
+	static inline var TOOL_W:Int = 70;
+	static inline var TOOL_H:Int = 56;
+	static inline var TOOL_GAP:Int = 8;
+	static inline var TOOL_MAIN:Int = 7; // botones de la primera fila
+
+	var toolBack:Array<FlxSprite> = []; // [0] fondo de la fila 1, [1] fondo de "MÁS"
+	var toolLabel:FlxText;
+	var panelsHidden:Bool = false;
+	var moreOpen:Bool = false;
+	var toolbarShown:Bool = true;
+
+	/**
+	 * Una sola fila con lo esencial; lo demás aparece con "MÁS". Los paneles
+	 * empiezan ocultos para que en pantallas pequeñas se vea bien la cuadrícula.
+	 */
 	function buildToolbar()
 	{
-		var widths:Array<Int> = [170, 130, 60, 250];
-		var x:Float = (FlxG.width - (170 + 130 + 60 + 250 + 24)) / 2;
-		for (width in widths)
-		{
-			var button = new FlxSprite(x, 28).makeGraphic(width, 50, 0xDD222233);
-			button.scrollFactor.set();
-			button.cameras = [camUI];
-			add(button);
-			toolButtons.push(button);
+		var rowWidth:Int = TOOL_W * TOOL_MAIN + TOOL_GAP * (TOOL_MAIN - 1);
+		var moreWidth:Int = TOOL_W * 6 + TOOL_GAP * 5;
 
-			var text = new FlxText(x, 43, width, '', 18);
+		function sprite(x:Float, y:Float, width:Int, height:Int, color:FlxColor):FlxSprite
+		{
+			var spr = new FlxSprite(x, y).makeGraphic(width, height, color);
+			spr.scrollFactor.set();
+			spr.cameras = [camUI];
+			add(spr);
+			return spr;
+		}
+
+		function label(x:Float, y:Float, width:Int, size:Int):FlxText
+		{
+			var text = new FlxText(x, y, width, '', size);
 			text.alignment = CENTER;
 			text.scrollFactor.set();
 			text.cameras = [camUI];
 			add(text);
-			toolTexts.push(text);
-			x += width + 8;
+			return text;
 		}
+
+		toolBack.push(sprite((FlxG.width - rowWidth) / 2 - 4, 2, rowWidth + 8, TOOL_H + 8, 0xEE12131F));
+		toolBack.push(sprite((FlxG.width - moreWidth) / 2 - 4, TOOL_H + 14, moreWidth + 8, TOOL_H + 8, 0xEE12131F));
+		for (i in 0...TOOL_MAIN + 6)
+		{
+			var main:Bool = i < TOOL_MAIN;
+			var column:Int = main ? i : i - TOOL_MAIN;
+			var x:Float = (FlxG.width - (main ? rowWidth : moreWidth)) / 2 + column * (TOOL_W + TOOL_GAP);
+			var y:Float = main ? 6 : TOOL_H + 18;
+			toolButtons.push(sprite(x, y, TOOL_W, TOOL_H, FlxColor.WHITE));
+			toolTexts.push(label(x, y + 19, TOOL_W, 14));
+		}
+		toolLabel = label((FlxG.width - rowWidth) / 2, FlxG.height - 24, rowWidth, 16);
+		toolLabel.setBorderStyle(OUTLINE, FlxColor.BLACK, 1);
+
+		setPanelsHidden(true);
+		refreshToolbarVisibility();
+	}
+
+	function refreshToolbarVisibility()
+	{
+		if(toolButtons.length < TOOL_MAIN + 6) return;
+
+		toolBack[0].visible = toolbarShown;
+		toolBack[1].visible = toolbarShown && moreOpen;
+		for (i => button in toolButtons)
+			button.visible = toolTexts[i].visible = toolbarShown && (i < TOOL_MAIN || moreOpen);
+		toolLabel.visible = toolbarShown;
+	}
+
+	function setToolbarVisible(visible:Bool)
+	{
+		toolbarShown = visible;
+		refreshToolbarVisibility();
+	}
+
+	function setPanelsHidden(hidden:Bool)
+	{
+		panelsHidden = hidden;
+		mainBox.visible = mainBox.active = !hidden;
+		infoBox.visible = infoBox.active = !hidden;
+	}
+
+	function jumpSection(direction:Int)
+	{
+		if(FlxG.sound.music == null) return;
+
+		setSongPlaying(false);
+		loadSection(curSec + direction);
+		Conductor.songPosition = FlxG.sound.music.time = cachedSectionTimes[curSec] + (curSec > 0 ? 0.000001 : 0);
+		forceDataUpdate = true;
+	}
+
+	function changeEvent(direction:Int)
+	{
+		if(eventsList == null || eventsList.length < 1) return;
+
+		var index:Int = Std.int(Math.max(eventDropDown.selectedIndex, 0)) + direction;
+		eventDropDown.selectedIndex = (index + eventsList.length) % eventsList.length;
 	}
 
 	function updateToolbar()
 	{
-		if(toolButtons.length < 4) return;
+		if(toolButtons.length < TOOL_MAIN + 6) return;
 
 		for (touch in FlxG.touches.list)
 		{
-			if(!touch.justPressed || touch.overlaps(mainBox, camUI) || touch.overlaps(infoBox, camUI)) continue;
+			if(!touch.justPressed || (mainBox.visible && touch.overlaps(mainBox, camUI)) || (infoBox.visible && touch.overlaps(infoBox, camUI))) continue;
+
+			// Tocar la barra (aunque sea entre botones) no pone notas
+			for (back in toolBack)
+				if(back.visible && touch.overlaps(back, camUI))
+					ignoreClickForThisFrame = true;
 
 			for (i => button in toolButtons)
 			{
-				if(!touch.overlaps(button, camUI)) continue;
+				if(!button.visible || !touch.overlaps(button, camUI)) continue;
 
-				ignoreClickForThisFrame = true;
 				switch(i)
 				{
-					case 0:
-						selectMode = !selectMode;
-					case 1:
+					case 0: if(FlxG.sound.music != null) setSongPlaying(!FlxG.sound.music.playing);
+					case 1: jumpSection(-1);
+					case 2: jumpSection(1);
+					case 3: changeZoom(-1);
+					case 4: changeZoom(1);
+					case 5: setPanelsHidden(!panelsHidden);
+					case 6:
+						moreOpen = !moreOpen;
+						refreshToolbarVisibility();
+					case 7: selectMode = !selectMode;
+					case 8:
 						curQuant = quantizations[(quantizations.indexOf(curQuant) + 1) % quantizations.length];
 						forceDataUpdate = true;
-					default:
-						if(eventsList != null && eventsList.length > 0)
-						{
-							var index:Int = Std.int(Math.max(eventDropDown.selectedIndex, 0)) + (i == 2 ? -1 : 1);
-							eventDropDown.selectedIndex = (index + eventsList.length) % eventsList.length;
-						}
+					case 9: changeEvent(-1);
+					case 10: changeEvent(1);
+					case 11: undo();
+					default: redo();
 				}
+				break;
 			}
+		}
+
+		var playing:Bool = FlxG.sound.music != null && FlxG.sound.music.playing;
+		var labels:Array<String> = [
+			playing ? 'STOP' : 'PLAY', '<< SEC', 'SEC >>', 'ZOOM -', 'ZOOM +', 'PANEL', moreOpen ? 'CERRAR' : 'MAS',
+			selectMode ? 'ELEGIR' : 'PONER', '1/$curQuant', '< EVENTO', 'EVENTO >', 'DESHACER', 'REHACER'
+		];
+		for (i => text in toolTexts)
+		{
+			if(text.text != labels[i]) text.text = labels[i];
+
+			var color:FlxColor = 0xFF2A2D45;
+			if(i == 0) color = playing ? 0xFFB83A4B : 0xFF2E8B57;
+			else if(i == 7 && selectMode) color = 0xFFC9741C;
+			else if((i == 5 && !panelsHidden) || (i == 6 && moreOpen)) color = 0xFF5A4FCF;
+			toolButtons[i].color = color;
 		}
 
 		var eventName:String = '';
 		if(eventsList != null && eventsList.length > 0)
 			eventName = eventsList[Std.int(Math.max(eventDropDown.selectedIndex, 0))][0];
-		var labels:Array<String> = [
-			selectMode ? 'MODO: ELEGIR' : 'MODO: PONER',
-			'SNAP $curQuant',
-			'<',
-			(eventName == '' ? '(sin evento)' : eventName) + '  >'
-		];
-		for (i => text in toolTexts)
-			if(text.text != labels[i]) text.text = labels[i];
+		var info:String = 'Evento: ${eventName == '' ? '(ninguno)' : eventName}  |  Zoom ${Math.round(curZoom * 100)}%';
+		if(toolLabel.text != info) toolLabel.text = info;
 	}
 
 	#if TOUCH_CONTROLS_ALLOWED
@@ -2140,7 +2203,7 @@ class ChartingState extends MusicBeatState implements PsychUIEventHandler.PsychU
 			pinchDistance = distance;
 			return 0;
 		}
-		if(Math.abs(distance - pinchDistance) < 80)
+		if(Math.abs(distance - pinchDistance) < 60)
 			return 0;
 
 		var result:Int = distance > pinchDistance ? 1 : -1;
@@ -2148,6 +2211,38 @@ class ChartingState extends MusicBeatState implements PsychUIEventHandler.PsychU
 		return result;
 	}
 	#end
+
+	function changeZoom(direction:Int)
+	{
+		var index:Int = Std.int(FlxMath.bound(zoomList.indexOf(curZoom) + direction, 0, zoomList.length - 1));
+		curZoom = zoomList[index];
+
+		notes.sort(PlayState.sortByTime);
+		var noteSec:Int = 0;
+		for (note in notes)
+		{
+			if(note == null) continue;
+
+			while(cachedSectionTimes[noteSec + 1] <= note.strumTime)
+				noteSec++;
+			positionNoteYOnTime(note, noteSec);
+			note.updateSustainToZoom(cachedSectionCrochets[noteSec] / 4, curZoom);
+		}
+
+		for (event in events)
+		{
+			var secNum:Int = 0;
+			for (time in cachedSectionTimes)
+			{
+				if(time > event.strumTime) break;
+				secNum++;
+			}
+			positionNoteYOnTime(event, secNum);
+		}
+		loadSection();
+		showOutput('Zoom: ${Math.round(curZoom * 100)}%');
+		updateScrollY();
+	}
 
 	function updateScrollY()
 	{
@@ -5473,6 +5568,7 @@ class ChartingState extends MusicBeatState implements PsychUIEventHandler.PsychU
 		openSubState(new EditorPlayState(cast notes, [vocals, opponentVocals]));
 		upperBox.isMinimized = true;
 		upperBox.visible = mainBox.visible = infoBox.visible = false;
+		setToolbarVisible(false);
 	}
 
 	function goToPlayState()
@@ -5508,6 +5604,8 @@ class ChartingState extends MusicBeatState implements PsychUIEventHandler.PsychU
 		super.closeSubState();
 		upperBox.isMinimized = true;
 		upperBox.visible = mainBox.visible = infoBox.visible = true;
+		setToolbarVisible(true);
+		setPanelsHidden(panelsHidden);
 		upperBox.bg.visible = false;
 		updateAudioVolume();
 	}

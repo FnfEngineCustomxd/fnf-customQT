@@ -59,7 +59,7 @@ class MobileMenuState extends FlxBasic {
 
 		grid.makeButton('freeplay', 0, () ->
 		{
-			if (ClientPrefs.data.oldFreeplay)
+			if (ClientPrefs.data.oldFreeplay || !FreeplayState.available())
 			{
 				MusicBeatState.switchState(new FreeplayStatePsych());
 				return;

@@ -9,7 +9,7 @@ class FreeplayStateSelector
 {
 	public static function create():MusicBeatState
 	{
-		if (ClientPrefs.data.oldFreeplay)
+		if (ClientPrefs.data.oldFreeplay || !VSliceFreeplayState.available())
 			return new FreeplayStatePsych();
 		return VSliceFreeplayState.build();
 	}

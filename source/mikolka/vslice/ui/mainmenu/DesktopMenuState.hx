@@ -133,7 +133,7 @@ class DesktopMenuState extends FlxBasic
 								MusicBeatState.switchState(new StoryMenuState());
 							case 'freeplay':
 								{
-									if (ClientPrefs.data.oldFreeplay)
+									if (ClientPrefs.data.oldFreeplay || !FreeplayState.available())
 									{
 										MusicBeatState.switchState(new FreeplayStatePsych());
 										return;

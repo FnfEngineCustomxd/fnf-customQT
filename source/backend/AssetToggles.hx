@@ -13,7 +13,9 @@ class AssetToggles
 	static final LOCKED:Array<String> = [
 		'fonts', 'embed', 'mobile', 'shared/mobile',
 		'shared/images/mainmenu', 'shared/images/freeplay', 'shared/images/soundtray',
-		'shared/images/transitionSwag', 'shared/images/noteSkins', 'shared/images/noteSplashes'
+		'shared/images/transitionSwag', 'shared/images/noteSkins', 'shared/images/noteSplashes',
+		// Datos del Freeplay P-Slice (personajes jugables, canciones, estilos)
+		'registry', 'shared/registry', 'data', 'shared/data', 'shared/images/digital_numbers'
 	];
 
 	static var all:Array<String>;
@@ -81,7 +83,7 @@ class AssetToggles
 	}
 
 	public static function isEnabled(group:String):Bool
-		return ClientPrefs.data.disabledAssets.indexOf(group) == -1;
+		return LOCKED.indexOf(group) != -1 || ClientPrefs.data.disabledAssets.indexOf(group) == -1;
 
 	public static function set(groups:Array<String>, enabled:Bool):Void
 	{
@@ -138,6 +140,9 @@ class AssetToggles
 	public static function apply():Void
 	{
 		var off:Map<String, Bool> = [for (group in ClientPrefs.data.disabledAssets) group => true];
+		// Lo bloqueado se muestra aunque se hubiera apagado antes
+		for (group in LOCKED)
+			off.remove(group);
 		NativeFileSystem.openFlAssets = list().filter(function(path)
 		{
 			var group:String = groupOf(path);

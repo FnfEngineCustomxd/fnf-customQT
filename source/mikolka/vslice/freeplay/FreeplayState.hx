@@ -2430,6 +2430,10 @@ class FreeplayState extends MusicBeatSubstate
 	 * Build an instance of `FreeplayState` that is above the `MainMenuState`.
 	 * @return The MainMenuState with the FreeplayState as a substate.
 	 */
+	/** false si faltan los datos del personaje por defecto: el Freeplay P-Slice no puede abrir. */
+	public static function available():Bool
+		return PlayerRegistry.instance.fetchEntry(Constants.DEFAULT_CHARACTER) != null;
+
 	public static function build(?params:FreeplayStateParams, ?stickers:StickerSubState):MusicBeatState
 	{
 		var result = new MainMenuState(true);
