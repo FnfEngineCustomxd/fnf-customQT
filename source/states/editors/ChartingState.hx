@@ -224,8 +224,19 @@ class ChartingState extends MusicBeatState implements PsychUIEventHandler.PsychU
 	var waveformEnabled:Bool = false;
 	var waveformTarget:WaveformTarget = INST;
 
+	// Opcion "Old Chart Editor": interfaz anterior (sin barra tactil ni modo grabar)
+	var oldUI:Bool = false;
+
 	override function create()
 	{
+		oldUI = ClientPrefs.data.oldChartEditor;
+		GRID_SIZE = oldUI ? 40 : #if mobile 56 #else 40 #end;
+		if(oldUI)
+		{
+			zoomList.remove(0.75);
+			zoomList.remove(1.5);
+		}
+
 		if(Difficulty.list.length < 1) Difficulty.resetList();
 		_keysPressedBuffer.resize(keysArray.length);
 
@@ -567,7 +578,7 @@ class ChartingState extends MusicBeatState implements PsychUIEventHandler.PsychU
 
 		#if TOUCH_CONTROLS_ALLOWED
 		addTouchPad('LEFT_FULL', 'CHART_EDITOR');
-		if(controls.mobileC) buildToolbar();
+		if(controls.mobileC && !oldUI) buildToolbar();
 		#end
 
 		super.create();
@@ -718,6 +729,15 @@ class ChartingState extends MusicBeatState implements PsychUIEventHandler.PsychU
 			lastFocus = PsychUIInputText.focusOn;
 			return;
 		}
+
+		#if TOUCH_CONTROLS_ALLOWED
+		// Modo grabar: bucle propio y ligero (sin autoguardado ni controles del editor)
+		if(recMode)
+		{
+			updateRecorder(elapsed);
+			return;
+		}
+		#end
 
 		for (num => key in keysArray)
 			_keysPressedBuffer[num] = FlxG.keys.checkStatus(key, JUST_PRESSED);
@@ -1277,7 +1297,7 @@ class ChartingState extends MusicBeatState implements PsychUIEventHandler.PsychU
 			{
 				if(touch.justPressed && ((mainBox.visible && touch.overlaps(mainBox,camUI)) || (infoBox.visible && touch.overlaps(infoBox,camUI))))
 					ignoreClickForThisFrame = true;
-				if(activeTouches() >= 2) // pellizco: no colocar ni borrar notas
+				if(!oldUI && activeTouches() >= 2) // pellizco: no colocar ni borrar notas
 					ignoreClickForThisFrame = true;
 		
 				var minX:Float = gridBg.x;
@@ -1901,6 +1921,7 @@ class ChartingState extends MusicBeatState implements PsychUIEventHandler.PsychU
 
 	function beginSustainDrag(note:MetaNote, isNew:Bool = true)
 	{
+		if(oldUI) return;
 		dragNote = note;
 		dragTime = 0;
 		dragStartY = Math.NaN;
@@ -1960,7 +1981,29 @@ class ChartingState extends MusicBeatState implements PsychUIEventHandler.PsychU
 	{
 		var old = selectedNotes.copy();
 		var wasSelected:Bool = selectedNotes.contains(note);
-		if(selectMode)
+		if(oldUI)
+		{
+			// Comportamiento anterior: un toque borra; con el boton de seleccion, marca
+			if(#if TOUCH_CONTROLS_ALLOWED touchPad.buttonG.justPressed || #end FlxG.keys.pressed.ALT)
+			{
+				if(!wasSelected)
+				{
+					selectedNotes.push(note);
+					addUndoAction(SELECT_NOTE, {old: old, current: selectedNotes.copy()});
+				}
+			}
+			else if(!FlxG.keys.pressed.CONTROL)
+			{
+				if(!note.isEvent)
+					notes.remove(note);
+				else
+					events.remove(cast (note, EventMetaNote));
+				selectedNotes.remove(note);
+				curRenderedNotes.remove(note, true);
+				addUndoAction(DELETE_NOTE, !note.isEvent ? {notes: [note]} : {events: [note]});
+			}
+		}
+		else if(selectMode)
 		{
 			if(wasSelected)
 			{
@@ -1999,6 +2042,323 @@ class ChartingState extends MusicBeatState implements PsychUIEventHandler.PsychU
 		forceDataUpdate = true;
 	}
 
+	#if TOUCH_CONTROLS_ALLOWED
+	// ============================================================
+	//  Modo GRABAR: la cancion suena y se tocan 4 carriles grandes
+	// ============================================================
+	static inline var REC_PAD_H:Int = 270;
+	static inline var REC_BAR_H:Int = 92;
+	static inline var REC_HOLD_MS:Float = 180; // a partir de aqui es nota larga
+
+	var recMode:Bool = false;
+	var recBuilt:Bool = false;
+	var recObjects:Array<FlxSprite> = [];
+	var recPads:Array<FlxSprite> = [];
+	var recButtons:Array<FlxSprite> = [];
+	var recTexts:Array<FlxText> = [];
+	var recInfo:FlxText;
+	var recLine:FlxSprite;
+	var recHolds:Map<Int, {note:MetaNote, time:Float, step:Float}> = new Map();
+	var recTake:Array<MetaNote> = [];
+	var recSide:Int = 0; // 0 = jugador, 1 = rival
+	var recLatency:Int = 60; // ms que se restan a cada toque
+	var recPrevShown:Bool = false;
+	var recNextShown:Bool = false;
+	var recWaveform:Bool = false;
+	var recPanelsWereHidden:Bool = true;
+
+	function recSprite(x:Float, y:Float, width:Int, height:Int, color:FlxColor):FlxSprite
+	{
+		var spr = new FlxSprite(x, y).makeGraphic(width, height, color);
+		spr.scrollFactor.set();
+		spr.cameras = [camUI];
+		add(spr);
+		recObjects.push(spr);
+		return spr;
+	}
+
+	function recText(x:Float, y:Float, width:Int, size:Int):FlxText
+	{
+		var text = new FlxText(x, y, width, '', size);
+		text.alignment = CENTER;
+		text.setBorderStyle(OUTLINE, FlxColor.BLACK, 2);
+		text.scrollFactor.set();
+		text.cameras = [camUI];
+		add(text);
+		recObjects.push(text);
+		return text;
+	}
+
+	function buildRecorder()
+	{
+		if(chartEditorSave.data.tapLatency != null) recLatency = chartEditorSave.data.tapLatency;
+
+		recLine = recSprite(gridBg.x, FlxG.height / 2 - 2, Std.int(gridBg.width), 4, 0xFFFFFFFF);
+
+		var colors:Array<FlxColor> = [0xFFC24B99, 0xFF00C8FF, 0xFF12C905, 0xFFF9393F];
+		var names:Array<String> = ['IZQ', 'ABAJO', 'ARRIBA', 'DER'];
+		var padW:Int = Std.int(FlxG.width / 4);
+		for (i in 0...4)
+		{
+			var pad = recSprite(i * padW + 3, FlxG.height - REC_PAD_H, padW - 6, REC_PAD_H - 3, colors[i]);
+			pad.alpha = 0.3;
+			recPads.push(pad);
+			var name = recText(i * padW, FlxG.height - 60, padW, 30);
+			name.text = names[i];
+		}
+
+		var btnW:Int = Std.int((FlxG.width - 8 * 9) / 8);
+		for (i in 0...8)
+		{
+			var x:Float = 8 + i * (btnW + 8);
+			recButtons.push(recSprite(x, 6, btnW, REC_BAR_H, FlxColor.WHITE));
+			recTexts.push(recText(x, 36, btnW, 24));
+		}
+		recInfo = recText(0, REC_BAR_H + 14, FlxG.width, 20);
+		recBuilt = true;
+	}
+
+	function setRecorderVisible(visible:Bool)
+	{
+		for (obj in recObjects) obj.visible = visible;
+	}
+
+	function enterRecorder()
+	{
+		if(FlxG.sound.music == null) return;
+		if(!recBuilt) buildRecorder();
+
+		setSongPlaying(false);
+		resetSelectedNotes();
+		dragNote = null;
+		selectionBox.visible = false;
+		dummyArrow.visible = false;
+
+		// Se apaga todo lo que cuesta rendimiento mientras se graba
+		recPanelsWereHidden = panelsHidden;
+		recPrevShown = showPreviousSection;
+		recNextShown = showNextSection;
+		recWaveform = waveformEnabled;
+		showPreviousSection = showNextSection = waveformEnabled = false;
+		setPanelsHidden(true);
+		setToolbarVisible(false);
+		touchPad.visible = touchPad.active = false;
+		outputTxt.visible = false;
+
+		recMode = true;
+		setRecorderVisible(true);
+		loadSection();
+		updateScrollY();
+	}
+
+	function exitRecorder()
+	{
+		setSongPlaying(false);
+		commitTake();
+		recMode = false;
+		setRecorderVisible(false);
+
+		showPreviousSection = recPrevShown;
+		showNextSection = recNextShown;
+		waveformEnabled = recWaveform;
+		touchPad.visible = touchPad.active = true;
+		setToolbarVisible(true);
+		setPanelsHidden(recPanelsWereHidden);
+		chartEditorSave.data.tapLatency = recLatency;
+		chartEditorSave.flush();
+		loadSection();
+		forceDataUpdate = true;
+	}
+
+	// Toda la toma se deshace de una sola vez
+	function commitTake()
+	{
+		recHolds.clear();
+		if(recTake.length < 1) return;
+		addUndoAction(ADD_NOTE, {notes: recTake});
+		recTake = [];
+	}
+
+	function sectionAt(time:Float):Int
+	{
+		var sec:Int = curSec;
+		while(sec > 0 && time < cachedSectionTimes[sec]) sec--;
+		while(sec < PlayState.SONG.notes.length - 1 && time >= cachedSectionTimes[sec + 1]) sec++;
+		return sec;
+	}
+
+	// Posicion de la cancion corregida con la calibracion (el retraso es tiempo real)
+	function recTime():Float
+		return Math.max(0, FlxG.sound.music.time + Conductor.offset - recLatency * playbackRate);
+
+	function recordPress(lane:Int, touchId:Int)
+	{
+		var raw:Float = recTime();
+		var sec:Int = sectionAt(raw);
+		var step:Float = cachedSectionCrochets[sec] / 4;
+		var snap:Float = step * 16 / curQuant;
+		// Al snap MAS CERCANO (no siempre hacia atras)
+		var strumTime:Float = cachedSectionTimes[sec] + Math.round((raw - cachedSectionTimes[sec]) / snap) * snap;
+		if(sec < PlayState.SONG.notes.length - 1 && strumTime >= cachedSectionTimes[sec + 1] - 1)
+		{
+			sec++;
+			strumTime = cachedSectionTimes[sec];
+			step = cachedSectionCrochets[sec] / 4;
+		}
+		var column:Int = lane + recSide * GRID_COLUMNS_PER_PLAYER;
+
+		// Busqueda binaria: no se recorre todo el chart en cada toque
+		var low:Int = 0;
+		var high:Int = notes.length;
+		while(low < high)
+		{
+			var mid:Int = (low + high) >> 1;
+			if(notes[mid].strumTime < strumTime - 1) low = mid + 1;
+			else high = mid;
+		}
+		var index:Int = low;
+		while(index < notes.length && notes[index].strumTime <= strumTime + 1)
+		{
+			if(notes[index].songData[1] == column) return; // ya hay una nota: no se duplica
+			index++;
+		}
+
+		var data:Array<Dynamic> = [strumTime, column, 0];
+		var typeIndex:Int = noteTypeDropDown.selectedIndex;
+		if(typeIndex > 0 && noteTypes[typeIndex] != null && noteTypes[typeIndex].trim().length > 0)
+			data.push(noteTypes[typeIndex].trim());
+
+		var note:MetaNote = createNote(data, sec);
+		notes.insert(low, note);
+		recTake.push(note);
+		if(sec == curSec) curRenderedNotes.add(note);
+		recHolds.set(touchId, {note: note, time: FlxG.sound.music.time, step: step});
+	}
+
+	function updateHold(hold:{note:MetaNote, time:Float, step:Float})
+	{
+		var held:Float = (FlxG.sound.music.time - hold.time) / playbackRate;
+		if(held < REC_HOLD_MS) return;
+
+		var length:Float = Math.max(0, Math.round((recTime() - hold.note.strumTime) / hold.step) * hold.step);
+		if(length != hold.note.sustainLength)
+			hold.note.setSustainLength(length, hold.step, curZoom);
+	}
+
+	function recButton(id:Int)
+	{
+		var playing:Bool = FlxG.sound.music.playing;
+		switch(id)
+		{
+			case 0:
+				if(playing) commitTake();
+				setSongPlaying(!playing);
+			case 1: // 3 segundos atras
+				commitTake();
+				setSongPlaying(false);
+				FlxG.sound.music.time = Math.max(0, FlxG.sound.music.time - 3000);
+				setSongPlaying(playing);
+			case 2:
+				playbackRate = playbackRate > 0.75 ? 0.75 : (playbackRate > 0.5 ? 0.5 : 1);
+				setPitch();
+				playbackSlider.value = playbackRate;
+			case 3: recLatency = Std.int(Math.max(-200, recLatency - 10));
+			case 4: recLatency = Std.int(Math.min(400, recLatency + 10));
+			case 5: recSide = 1 - recSide;
+			case 6:
+				commitTake();
+				undo();
+			default: exitRecorder();
+		}
+	}
+
+	function updateRecorder(elapsed:Float)
+	{
+		var lastTime:Float = Conductor.songPosition;
+		var music = FlxG.sound.music;
+		var down:Array<Int> = [];
+
+		for (touch in FlxG.touches.list)
+		{
+			if(touch.pressed) down.push(touch.touchPointID);
+			if(!touch.justPressed) continue;
+
+			var pos = touch.getViewPosition(camUI);
+			if(pos.y >= FlxG.height - REC_PAD_H)
+			{
+				var lane:Int = Std.int(FlxMath.bound(Math.floor(pos.x / (FlxG.width / 4)), 0, 3));
+				recPads[lane].alpha = 0.75;
+				if(music.playing) recordPress(lane, touch.touchPointID);
+			}
+			else
+			{
+				for (i => button in recButtons)
+					if(touch.overlaps(button, camUI))
+					{
+						recButton(i);
+						break;
+					}
+			}
+			pos.put();
+			if(!recMode) return;
+		}
+
+		var released:Array<Int> = [];
+		for (id => hold in recHolds)
+		{
+			if(music.playing) updateHold(hold);
+			if(!down.contains(id)) released.push(id);
+		}
+		for (id in released) recHolds.remove(id);
+
+		for (pad in recPads)
+			if(pad.alpha > 0.3) pad.alpha = Math.max(0.3, pad.alpha - elapsed * 3);
+
+		if(songFinished)
+		{
+			songFinished = false;
+			commitTake();
+			onSongComplete();
+		}
+		else
+		{
+			Conductor.songPosition = FlxMath.bound(music.time + Conductor.offset, 0, music.length - 1);
+			if(music.time >= vocals.length) vocals.pause();
+			if(music.time >= opponentVocals.length) opponentVocals.pause();
+		}
+
+		var sec:Int = sectionAt(Conductor.songPosition);
+		if(sec != curSec) loadSection(sec);
+		updateScrollY();
+		super.update(elapsed);
+		FlxG.camera.scroll.y = scrollY;
+
+		for (note in curRenderedNotes)
+			if(note != null && !note.isEvent)
+				note.alpha = (note.strumTime >= Conductor.songPosition) ? 1 : 0.6;
+
+		if(music.playing && metronomeStepper.value > 0 && lastBeatHit != curBeat && Conductor.songPosition > lastTime)
+			FlxG.sound.play(Paths.sound('Metronome_Tick'), metronomeStepper.value);
+		lastBeatHit = curBeat;
+
+		// Textos: solo se regeneran cuando cambian
+		var labels:Array<String> = [
+			music.playing ? 'PAUSA' : 'PLAY', '<< 3s', '${playbackRate}x', 'LAG -', 'LAG +',
+			recSide == 0 ? 'JUGADOR' : 'RIVAL', 'DESHACER', 'SALIR'
+		];
+		for (i => text in recTexts)
+		{
+			if(text.text != labels[i]) text.text = labels[i];
+			var color:FlxColor = 0xFF2A2D45;
+			if(i == 0) color = music.playing ? 0xFFB83A4B : 0xFF2E8B57;
+			else if(i == 5) color = recSide == 0 ? 0xFF2F6FB0 : 0xFF8A3FA0;
+			recButtons[i].color = color;
+		}
+		var info:String = 'Calibracion $recLatency ms  |  Snap 1/$curQuant  |  Notas en la toma: ${recTake.length}';
+		if(recInfo.text != info) recInfo.text = info;
+	}
+	#end
+
 	// --- Móvil: botones grandes arriba de la cuadrícula ---
 	var toolButtons:Array<FlxSprite> = [];
 	var toolTexts:Array<FlxText> = [];
@@ -2021,7 +2381,7 @@ class ChartingState extends MusicBeatState implements PsychUIEventHandler.PsychU
 	function buildToolbar()
 	{
 		var rowWidth:Int = TOOL_W * TOOL_MAIN + TOOL_GAP * (TOOL_MAIN - 1);
-		var moreWidth:Int = TOOL_W * 6 + TOOL_GAP * 5;
+		var moreWidth:Int = TOOL_W * 7 + TOOL_GAP * 6;
 
 		function sprite(x:Float, y:Float, width:Int, height:Int, color:FlxColor):FlxSprite
 		{
@@ -2044,7 +2404,7 @@ class ChartingState extends MusicBeatState implements PsychUIEventHandler.PsychU
 
 		toolBack.push(sprite((FlxG.width - rowWidth) / 2 - 4, 2, rowWidth + 8, TOOL_H + 8, 0xEE12131F));
 		toolBack.push(sprite((FlxG.width - moreWidth) / 2 - 4, TOOL_H + 14, moreWidth + 8, TOOL_H + 8, 0xEE12131F));
-		for (i in 0...TOOL_MAIN + 6)
+		for (i in 0...TOOL_MAIN + 7)
 		{
 			var main:Bool = i < TOOL_MAIN;
 			var column:Int = main ? i : i - TOOL_MAIN;
@@ -2062,7 +2422,7 @@ class ChartingState extends MusicBeatState implements PsychUIEventHandler.PsychU
 
 	function refreshToolbarVisibility()
 	{
-		if(toolButtons.length < TOOL_MAIN + 6) return;
+		if(toolButtons.length < TOOL_MAIN + 7) return;
 
 		toolBack[0].visible = toolbarShown;
 		toolBack[1].visible = toolbarShown && moreOpen;
@@ -2104,7 +2464,7 @@ class ChartingState extends MusicBeatState implements PsychUIEventHandler.PsychU
 
 	function updateToolbar()
 	{
-		if(toolButtons.length < TOOL_MAIN + 6) return;
+		if(toolButtons.length < TOOL_MAIN + 7) return;
 
 		for (touch in FlxG.touches.list)
 		{
@@ -2137,7 +2497,8 @@ class ChartingState extends MusicBeatState implements PsychUIEventHandler.PsychU
 					case 9: changeEvent(-1);
 					case 10: changeEvent(1);
 					case 11: undo();
-					default: redo();
+					case 12: redo();
+					default: #if TOUCH_CONTROLS_ALLOWED enterRecorder(); #end
 				}
 				break;
 			}
@@ -2146,7 +2507,7 @@ class ChartingState extends MusicBeatState implements PsychUIEventHandler.PsychU
 		var playing:Bool = FlxG.sound.music != null && FlxG.sound.music.playing;
 		var labels:Array<String> = [
 			playing ? 'STOP' : 'PLAY', '<< SEC', 'SEC >>', 'ZOOM -', 'ZOOM +', 'PANEL', moreOpen ? 'CERRAR' : 'MAS',
-			selectMode ? 'ELEGIR' : 'PONER', '1/$curQuant', '< EVENTO', 'EVENTO >', 'DESHACER', 'REHACER'
+			selectMode ? 'ELEGIR' : 'PONER', '1/$curQuant', '<\nEVENTO', 'EVENTO\n>', 'DES\nHACER', 'RE\nHACER', 'GRABAR'
 		];
 		for (i => text in toolTexts)
 		{
@@ -2155,6 +2516,7 @@ class ChartingState extends MusicBeatState implements PsychUIEventHandler.PsychU
 			var color:FlxColor = 0xFF2A2D45;
 			if(i == 0) color = playing ? 0xFFB83A4B : 0xFF2E8B57;
 			else if(i == 7 && selectMode) color = 0xFFC9741C;
+			else if(i == 13) color = 0xFFB83A4B;
 			else if((i == 5 && !panelsHidden) || (i == 6 && moreOpen)) color = 0xFF5A4FCF;
 			toolButtons[i].color = color;
 		}
@@ -2181,6 +2543,7 @@ class ChartingState extends MusicBeatState implements PsychUIEventHandler.PsychU
 	/** -1 = alejar, 1 = acercar, 0 = nada. */
 	function updatePinch():Int
 	{
+		if(oldUI) return 0;
 		var points = [for (touch in FlxG.touches.list) if(touch.pressed) touch];
 		if(points.length < 2)
 		{
@@ -2849,7 +3212,11 @@ class ChartingState extends MusicBeatState implements PsychUIEventHandler.PsychU
 		{
 			if(note != null && curSecFilter(note))
 			{
-				if(!firstNote) sectionFirstNoteID = num;
+				if(!firstNote)
+				{
+					sectionFirstNoteID = num;
+					firstNote = true;
+				}
 				curRenderedNotes.add(note);
 				note.alpha = (note.strumTime >= Conductor.songPosition) ? 1 : 0.6;
 				if(note.hasSustain) note.updateSustainToZoom(cachedSectionCrochets[curSec] / 4, curZoom);
@@ -2862,7 +3229,11 @@ class ChartingState extends MusicBeatState implements PsychUIEventHandler.PsychU
 			{
 				if(event != null && curSecFilter(event))
 				{
-					if(!firstEvent) sectionFirstEventID = num;
+					if(!firstEvent)
+					{
+						sectionFirstEventID = num;
+						firstEvent = true;
+					}
 					curRenderedNotes.add(event);
 					event.alpha = (event.strumTime >= Conductor.songPosition) ? 1 : 0.6;
 					event.eventText.visible = true;
