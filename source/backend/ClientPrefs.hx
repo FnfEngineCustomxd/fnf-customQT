@@ -143,6 +143,8 @@ import states.InitState;
 	public var watermark:Bool = true;
 	public var usePSliceFolder:Bool = false; // false = carpeta .QT+
 	public var scriptHelper:Bool = false; // avisa de scripts lentos y precompila shaders
+	public var extremeOptimization:Bool = false; // sin splashes, barra de vida ni ratings
+	public var extremeBackup:Array<Bool> = []; // ajustes previos a la optimización extrema
 	public var performanceMode:Bool = false; // apaga efectos sin cambiar los demás ajustes
 	public var kbDodgeTiming:String = 'Normal'; // Easy, Normal, Hard
 	public var kbShaderV1:Bool = true;

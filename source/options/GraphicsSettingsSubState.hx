@@ -22,6 +22,13 @@ class GraphicsSettingsSubState extends BaseOptionsMenu
 		boyfriend.visible = false;
 
 		//I'd suggest using "Low Quality" as an example for making your own option since it is the simplest here
+		var extreme:Option = new Option('Extreme Optimization',
+			'Low Quality on, shaders and anti-aliasing off,\nno splashes, health bar or ratings.',
+			'extremeOptimization',
+			BOOL);
+		extreme.onChange = onChangeExtreme;
+		addOption(extreme);
+
 		var option:Option = new Option('Low Quality', //Name
 			'If checked, disables some background details,\ndecreases loading times and improves performance.', //Description
 			'lowQuality', //Save data variable name
@@ -83,6 +90,28 @@ class GraphicsSettingsSubState extends BaseOptionsMenu
 
 		super();
 		insert(1, boyfriend);
+	}
+
+	function onChangeExtreme()
+	{
+		var data = ClientPrefs.data;
+		if (data.extremeOptimization)
+		{
+			// Guarda tus valores para devolverlos al apagarlo
+			data.extremeBackup = [data.lowQuality, data.shaders, data.antialiasing];
+			data.lowQuality = true;
+			data.shaders = false;
+			data.antialiasing = false;
+		}
+		else if (data.extremeBackup.length == 3)
+		{
+			data.lowQuality = data.extremeBackup[0];
+			data.shaders = data.extremeBackup[1];
+			data.antialiasing = data.extremeBackup[2];
+			data.extremeBackup = [];
+		}
+		onChangeAntiAliasing();
+		reloadCheckboxes();
 	}
 
 	function onChangeAntiAliasing()

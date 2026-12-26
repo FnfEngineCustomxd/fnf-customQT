@@ -18,6 +18,9 @@ class StorageUtil
 	// root directory, used for handling the saved storage type and path
 	private static final rootDir:String = LimeSystem.applicationStorageDirectory;
 
+	/** true = la carpeta elegida no se puede usar y esta sesión va con la interna. */
+	private static var forceInternal:Bool = false;
+
 	public static function getStorageDirectory(?force:Bool = false):String
 	{
 		var daPath:String = '';
@@ -25,6 +28,9 @@ class StorageUtil
 		if (!FileSystem.exists(rootDir + 'storagetype.txt'))
 			File.saveContent(rootDir + 'storagetype.txt', ClientPrefs.data.storageType);
 		var curStorageType:String = File.getContent(rootDir + 'storagetype.txt');
+
+		if (forceInternal)
+			curStorageType = "INTERNAL";
 
 		//Migrate for people using older ports
 		if(curStorageType == "EXTERNAL_DATA"){
@@ -61,6 +67,25 @@ class StorageUtil
 	}
 
 	#if android
+	/** Crea la carpeta y prueba a escribir en ella. */
+	static function canUseDirectory():Bool
+	{
+		try
+		{
+			var directory:String = getStorageDirectory();
+			if (!FileSystem.exists(directory))
+				FileSystem.createDirectory(directory);
+			File.saveContent(directory + '.writetest', 'ok');
+			FileSystem.deleteFile(directory + '.writetest');
+			return true;
+		}
+		catch (e:Exception)
+		{
+			trace(e);
+			return false;
+		}
+	}
+
 	public static function requestPermissions():Void
 	{
 		var requiresUserPermissions = AndroidVersion.SDK_INT >= AndroidVersionCode.M;
@@ -68,17 +93,26 @@ class StorageUtil
 		else trace("We are on Lolipop?? No need to beg for permissions then");
 
 		trace("Checking game directory...");
+		if (!canUseDirectory())
+		{
+			// No cerrar el juego: se arranca en la carpeta interna, sin cambiar el ajuste guardado
+			var wanted:String = getStorageDirectory(true);
+			forceInternal = true;
+			var usable:Bool = canUseDirectory();
+			CoolUtil.showPopUp('Can\'t use the folder:\n' + wanted
+				+ (usable ? '\n\nUsing the app\'s internal folder for now.' : '')
+				+ '\nAllow "All files access", then close and reopen the game.', 'Notice!');
+		}
+
+		// La carpeta "mods" se crea sola para que haya dónde copiarlos (.QT+ o .PSliceEngine)
 		try
 		{
-			if (!FileSystem.exists(StorageUtil.getStorageDirectory()))
-				FileSystem.createDirectory(StorageUtil.getStorageDirectory());
+			var mods:String = getStorageDirectory() + 'mods';
+			if (!FileSystem.exists(mods))
+				FileSystem.createDirectory(mods);
 		}
 		catch (e:Exception)
-		{
 			trace(e);
-			CoolUtil.showPopUp(e.message+'\nPlease create directory to\n' + StorageUtil.getStorageDirectory(true) + '\nPress OK to close the game', 'Error!');
-			//LimeSystem.exit(1);
-		}
 	}
 
 	public static function checkUserStoragePermissions() {
@@ -101,7 +135,7 @@ class StorageUtil
 		//var has_READ_MEDIA_IMAGES = AndroidPermissions.getGrantedPermissions().contains('android.permission.READ_MEDIA_IMAGES');
 		if ((isAPI33 && !has_MANAGE_EXTERNAL_STORAGE)
 			|| (!isAPI33 && !has_READ_EXTERNAL_STORAGE))
-			CoolUtil.showPopUp('If you accepted the permissions you are all good!' + '\nIf you didn\'t then expect a crash' + '\nPress OK to see what happens',
+			CoolUtil.showPopUp('Allow the permissions for the game.' + '\nIf your mods don\'t show up, close and reopen it.',
 				'Notice!');
 	}
 

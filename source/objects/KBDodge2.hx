@@ -365,6 +365,12 @@ class KBDodge2 extends FlxBasic
 	// ----------------------------------------------------------------------
 	//  Esquive
 	// ----------------------------------------------------------------------
+	function dodgeLength():Float
+	{
+		var length:Float = assist.duration(dodgeDuration);
+		return game.sawImmune ? Math.max(length, AUTO_DURATION / game.playbackRate) : length;
+	}
+
 	function bfDodge():Void
 	{
 		if (dodging && !game.sawImmune)
@@ -372,6 +378,8 @@ class KBDodge2 extends FlxBasic
 
 		disableNotes();
 		playBFAnim('dodge');
+		if (game.sawImmune)
+			holdDodge();
 		if (ClientPrefs.data.kbDodgeSound)
 			playSnd(DODGE_SOUND);
 
@@ -381,11 +389,12 @@ class KBDodge2 extends FlxBasic
 		blockedSaw = false;
 		if (dodgeTimer == null)
 			dodgeTimer = new FlxTimer();
-		dodgeTimer.start(assist.duration(dodgeDuration), onDodgeEnd);
+		dodgeTimer.start(dodgeLength(), onDodgeEnd);
 	}
 
 	function onDodgeEnd(_:FlxTimer):Void
 	{
+		unholdDodge();
 		if (game.boyfriend != null)
 		{
 			game.boyfriend.specialAnim = false;
@@ -400,13 +409,41 @@ class KBDodge2 extends FlxBasic
 	}
 
 	/** Las notas cercanas no deben pisar la animación de esquive. */
+	// Auto-esquive / botplay: el esquive se queda puesto hasta que la sierra pasa
+	static inline var AUTO_DURATION:Float = 0.45;
+	var heldChar:Character;
+	var heldSkipDance:Bool = false;
+
+	function holdDodge():Void
+	{
+		var bf = game.boyfriend;
+		if (bf == null)
+			return;
+		if (heldChar != bf)
+		{
+			unholdDodge();
+			heldChar = bf;
+			heldSkipDance = bf.skipDance;
+		}
+		// Sin specialAnim no vuelve a idle al acabar los frames; skipDance frena el baile
+		bf.specialAnim = false;
+		bf.skipDance = true;
+	}
+
+	function unholdDodge():Void
+	{
+		if (heldChar != null)
+			heldChar.skipDance = heldSkipDance;
+		heldChar = null;
+	}
+
 	function disableNotes():Void
 	{
 		if (game.notes == null)
 			return;
 		for (note in game.notes)
 		{
-			if (note.mustPress && note.strumTime - Conductor.songPosition <= dodgeDuration * 1005)
+			if (note.mustPress && note.strumTime - Conductor.songPosition <= dodgeLength() * 1005)
 				note.noAnimation = true;
 		}
 	}
@@ -599,6 +636,11 @@ class KBDodge2 extends FlxBasic
 		// Igual que KBDodge: el offset va al sprite que se muestra
 		if (!freeAlert)
 			target.offset.set(ox, oy);
+
+		// Solo una alerta en pantalla: se ocultan las demás antes de mostrar la nueva
+		alert.visible = alert5.visible = alert6.visible = false;
+		if (customAlert != null)
+			alertHide.cancel();
 
 		if (target.frames != null)
 		{

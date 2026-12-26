@@ -254,15 +254,22 @@ class KBDodge extends FlxBasic
 		if (ClientPrefs.data.kbDodgeSound)
 			playSnd('dodge');
 
+		var length:Float = assist.duration(dodgeDuration);
+		if (game.sawImmune)
+			length = Math.max(length, AUTO_DURATION / game.playbackRate);
+
 		if (game.notes != null)
 			for (note in game.notes)
-				if (note.mustPress && note.strumTime - Conductor.songPosition <= dodgeDuration * 1000)
+				if (note.mustPress && note.strumTime - Conductor.songPosition <= length * 1000)
 					note.noAnimation = true;
 
 		playAnim(game.boyfriend, 'dodge');
-		dodgeTimer.start(assist.duration(dodgeDuration), function(_)
+		if (game.sawImmune)
+			holdDodge();
+		dodgeTimer.start(length, function(_)
 		{
 			dodging = false;
+			unholdDodge();
 			release(game.boyfriend);
 		});
 	}
@@ -286,6 +293,34 @@ class KBDodge extends FlxBasic
 			return;
 		char.playAnim(name, true);
 		char.specialAnim = true;
+	}
+
+	// Auto-esquive / botplay: el esquive se queda puesto hasta que la sierra pasa
+	static inline var AUTO_DURATION:Float = 0.45;
+	var heldChar:Character;
+	var heldSkipDance:Bool = false;
+
+	function holdDodge():Void
+	{
+		var bf = game.boyfriend;
+		if (bf == null)
+			return;
+		if (heldChar != bf)
+		{
+			unholdDodge();
+			heldChar = bf;
+			heldSkipDance = bf.skipDance;
+		}
+		// Sin specialAnim no vuelve a idle al acabar los frames; skipDance frena el baile
+		bf.specialAnim = false;
+		bf.skipDance = true;
+	}
+
+	function unholdDodge():Void
+	{
+		if (heldChar != null)
+			heldChar.skipDance = heldSkipDance;
+		heldChar = null;
 	}
 
 	function release(char:Character):Void

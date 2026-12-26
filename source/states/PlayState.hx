@@ -602,19 +602,22 @@ class PlayState extends MusicBeatState
 		healthBar.visible = !ClientPrefs.data.hideHud;
 		healthBar.alpha = ClientPrefs.data.healthBarAlpha;
 		reloadHealthBarColors();
-		uiGroup.add(healthBar);
+		if (!ClientPrefs.data.extremeOptimization)
+			uiGroup.add(healthBar);
 
 		iconP1 = new HealthIcon(boyfriend.healthIcon, true);
 		iconP1.y = healthBar.y - 75;
 		iconP1.visible = !ClientPrefs.data.hideHud;
 		iconP1.alpha = ClientPrefs.data.healthBarAlpha;
-		uiGroup.add(iconP1);
+		if (!ClientPrefs.data.extremeOptimization)
+			uiGroup.add(iconP1);
 
 		iconP2 = new HealthIcon(dad.healthIcon, false);
 		iconP2.y = healthBar.y - 75;
 		iconP2.visible = !ClientPrefs.data.hideHud;
 		iconP2.alpha = ClientPrefs.data.healthBarAlpha;
-		uiGroup.add(iconP2);
+		if (!ClientPrefs.data.extremeOptimization)
+			uiGroup.add(iconP2);
 
 		scoreTxt = new FlxText(0, healthBar.y + 40, FlxG.width, "", 20);
 		scoreTxt.setFormat(Paths.font("vcr.ttf"), 20, FlxColor.WHITE, CENTER, FlxTextBorderStyle.OUTLINE, FlxColor.BLACK);
@@ -738,10 +741,15 @@ class PlayState extends MusicBeatState
 			}
 		}
 
-		customRating = new objects.CustomRating(this);
-		add(customRating);
+		if (ClientPrefs.data.extremeOptimization)
+			showRating = showCombo = showComboNum = false;
+		else
+		{
+			customRating = new objects.CustomRating(this);
+			add(customRating);
+		}
 
-		if (ClientPrefs.data.showMs)
+		if (ClientPrefs.data.showMs && !ClientPrefs.data.extremeOptimization)
 		{
 			msText = new FlxText(0, FlxG.height * 0.5 + 60, FlxG.width, "", 24);
 			msText.setFormat(Paths.font("vcr.ttf"), 24, FlxColor.WHITE, CENTER, FlxTextBorderStyle.OUTLINE, FlxColor.BLACK);
@@ -766,14 +774,17 @@ class PlayState extends MusicBeatState
 		#end
 		backend.ScriptOptimizer.precacheShaders(this, scriptFiles);
 
-		var splash:NoteSplash = new NoteSplash();
-		grpNoteSplashes.add(splash);
-		splash.alpha = 0.000001; // cant make it invisible or it won't allow precaching
+		if (!ClientPrefs.data.extremeOptimization)
+		{
+			var splash:NoteSplash = new NoteSplash();
+			grpNoteSplashes.add(splash);
+			splash.alpha = 0.000001; // cant make it invisible or it won't allow precaching
 
-		SustainSplash.startCrochet = Conductor.stepCrochet;
-		SustainSplash.frameRate = Math.floor(24 / 100 * SONG.bpm);
-		var holdSplash:SustainSplash = new SustainSplash();
-		holdSplash.alpha = 0.0001;
+			SustainSplash.startCrochet = Conductor.stepCrochet;
+			SustainSplash.frameRate = Math.floor(24 / 100 * SONG.bpm);
+			var holdSplash:SustainSplash = new SustainSplash();
+			holdSplash.alpha = 0.0001;
+		}
 
 		#if (TOUCH_CONTROLS_ALLOWED)
 		if (ClientPrefs.data.pauseButton)
@@ -3903,7 +3914,8 @@ function noteMissCommon(direction:Int, note:Note = null)
 		}
 	}
 	vocals.volume = 0;
-	customRating.miss();
+	if (customRating != null)
+		customRating.miss();
 }
 
 function opponentNoteHit(note:Note):Void
@@ -4061,7 +4073,8 @@ public function goodNoteHit(note:Note):Void
 			if (combo > 9999)
 				combo = 9999;
 			popUpScore(note);
-			customRating.hit(note.rating);
+			if (customRating != null)
+				customRating.hit(note.rating);
 		}
 		else if (!guitarHeroSustains)
 		{ // ? Legacy scoring for sustains
@@ -4125,6 +4138,9 @@ public function spawnHoldSplashOnNote(note:Note)
 
 public function spawnHoldSplash(note:Note)
 {
+	if (ClientPrefs.data.extremeOptimization)
+		return;
+
 	var end:Note = note.isSustainNote ? note.parent.tail[note.parent.tail.length - 1] : note.tail[note.tail.length - 1];
 	var splash:SustainSplash = grpHoldSplashes.recycle(SustainSplash);
 	splash.setupSusSplash((note.mustPress ? playerStrums : opponentStrums).members[note.noteData], note, playbackRate);
@@ -4143,7 +4159,7 @@ public function spawnNoteSplashOnNote(note:Note)
 
 public function spawnNoteSplash(note:Note, strum:StrumNote)
 {
-	if (!ClientPrefs.data.noteSplashes || (note != null && note.noteSplashData.disabled))
+	if (ClientPrefs.data.extremeOptimization || !ClientPrefs.data.noteSplashes || (note != null && note.noteSplashData.disabled))
 		return;
 
 	var splash:NoteSplash = ClientPrefs.data.optSplashRecycle ? grpNoteSplashes.recycle(NoteSplash) : new NoteSplash();

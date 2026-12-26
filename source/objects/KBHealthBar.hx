@@ -23,6 +23,9 @@ class KBHealthBar
 	public function new(game:PlayState)
 	{
 		this.game = game;
+		// Optimización extrema: la vida de KB sigue funcionando, pero sin dibujarse
+		if (ClientPrefs.data.extremeOptimization)
+			return;
 		graphic = Paths.image('healthBar-KB');
 		if (graphic == null)
 			return;
