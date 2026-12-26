@@ -142,6 +142,7 @@ import states.InitState;
 	public var safeScripts:Bool = true;
 	public var watermark:Bool = true;
 	public var usePSliceFolder:Bool = false; // false = carpeta .QT+
+	public var oldChartEditor:Bool = false; // usa la interfaz anterior del Chart Editor
 	public var scriptHelper:Bool = false; // avisa de scripts lentos y precompila shaders
 	public var extremeOptimization:Bool = false; // sin splashes, barra de vida ni ratings
 	public var extremeBackup:Array<Bool> = []; // ajustes previos a la optimización extrema
