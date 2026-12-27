@@ -254,6 +254,24 @@ class VisualsSettingsSubState extends BaseOptionsMenu
 			'watermark',
 			BOOL));
 
+		var wallpaper:Option = new Option('404 Wallpaper',
+			'Changes your device wallpaper during the 404 error\nand restores it when the error ends.',
+			'wallpaper404',
+			BOOL);
+		wallpaper.onChange = function()
+		{
+			if (ClientPrefs.data.wallpaper404)
+				backend.Wallpaper404.requestPermission();
+			else
+				backend.Wallpaper404.restore();
+		};
+		addOption(wallpaper);
+
+		addOption(new Option('404 Window Effect',
+			'The game shrinks into a fake window during the 404 error.',
+			'windowEffect',
+			BOOL));
+
 		super();
 		add(notes);
 		add(splashes);

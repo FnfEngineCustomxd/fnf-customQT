@@ -1,0 +1,8 @@
+<?xml version='1.0' encoding='utf-8'?>
+<TextureAtlas imagePath="Attack_alert_QUINTU.png"><SubTexture name="Attack_alert-QN0000" x="461" y="0" width="232" height="240" frameX="0" frameY="-10" frameWidth="231" frameHeight="266" />
+<SubTexture name="Attack_alert-QN0001" x="0" y="0" width="231" height="250" frameX="-2" frameY="-10" frameWidth="231" frameHeight="266" />
+<SubTexture name="Attack_alert-QN0002" x="231" y="0" width="230" height="243" frameX="-1" frameY="-6" frameWidth="231" frameHeight="266" />
+<SubTexture name="Attack_alert-QN0003" x="0" y="250" width="231" height="239" frameX="-1" frameY="-10" frameWidth="231" frameHeight="266" />
+<SubTexture name="Attack_alert-QN0004" x="231" y="250" width="231" height="238" frameX="-2" frameY="-11" frameWidth="231" frameHeight="266" />
+<SubTexture name="Attack_alert-QN0005" x="461" y="240" width="1" height="9" frameX="-231" frameY="-91" frameWidth="232" frameHeight="268" />
+</TextureAtlas>

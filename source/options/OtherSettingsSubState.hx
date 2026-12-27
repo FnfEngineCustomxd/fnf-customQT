@@ -20,6 +20,11 @@ class OtherSettingsSubState extends BaseOptionsMenu
 			'scriptHelper',
 			BOOL));
 
+		addOption(new Option('Old Chart Editor',
+			'Uses the previous Chart Editor interface.\nOff: new mobile toolbar and record mode.',
+			'oldChartEditor',
+			BOOL));
+
 		super();
 	}
 }

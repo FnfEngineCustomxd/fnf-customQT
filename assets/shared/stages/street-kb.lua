@@ -1,158 +1,155 @@
 local curState = 0
+local ultimaTele = -1000 -- para no pisar un streetTV puesto a la vez
+local ruta = 'hazard/qt-port/stage/'
+local teles = {
+    'idle', 'instructions', 'gl', 'alert', 'watch', 'eye', 'error',
+    '404', 'drop', 'heart', 'sus', 'eyeLeft', 'eyeRight'
+}
+
+local function fondo(tag, imagen, x, y, escala, visible)
+    makeLuaSprite(tag, ruta .. imagen, x, y)
+    setScrollFactor(tag, 0.95, 0.95)
+    if escala ~= 1 then scaleObject(tag, escala, escala) end
+    setProperty(tag .. '.visible', visible)
+    addLuaSprite(tag, false)
+end
+
+local function cancion()
+    return (songName:lower():gsub(' ', '-'))
+end
+
+local function tele(anim)
+    playAnim('streetTv', anim, true)
+end
+
 function onCreate()
-    if songName == 'Censory-Overload' then
-        precacheImage('hazard/qt-port/stage/streetError')
-        precacheImage('hazard/qt-port/stage/streetFrontError')
-        precacheImage('hazard/qt-port/stage/streetBackError')
-
-        makeLuaSprite('streetBackError','hazard/qt-port/stage/streetBackError',-750,-145)
-        setScrollFactor('streetBackError',0.95,0.95)
-
-        makeLuaSprite('streetError','hazard/qt-port/stage/streetError',-750,-145)
-        setProperty('streetError.antialiasing',false)
-        setScrollFactor('streetError',0.95,0.95)
-
-        makeLuaSprite('streetFrontError','hazard/qt-port/stage/streetFrontError',-820,710)
-        scaleObject('streetFrontError',1.15,1.15)
-        setScrollFactor('streetFrontError',0.95,0.95)
+    for _, img in ipairs({'streetBackError', 'streetError', 'streetFrontError', 'TV_V5', 'Gas_Release'}) do
+        precacheImage(ruta .. img)
     end
-    makeLuaSprite('streetBG','hazard/qt-port/stage/streetBack',-750,-145)
-    setScrollFactor('streetBG',0.95,0.95)
-    addLuaSprite('streetBG',false)
 
-    makeLuaSprite('streetGround','hazard/qt-port/stage/streetFront',-820,720)
-    setScrollFactor('streetGround',0.95,0.95)
-    scaleObject('streetGround',1.15,1.15)
-    setProperty('streetGround.offset.x',0)
-    setProperty('streetGround.offset.y',0)
-    addLuaSprite('streetGround',false)
+    -- El orden importa: lo ultimo queda encima
+    fondo('streetBG', 'streetBack', -750, -145, 1, true)
+    fondo('streetBackError', 'streetBackError', -750, -145, 1, false)
+    fondo('streetError', 'streetError', -750, -145, 1, false)
+    setProperty('streetError.antialiasing', false)
+    fondo('streetGround', 'streetFront', -820, 720, 1.15, true)
+    fondo('streetFrontError', 'streetFrontError', -820, 710, 1.15, false)
 
-    makeAnimatedLuaSprite('streetTv','hazard/qt-port/stage/TV_V5',-62,540)
-    addAnimationByPrefix('streetTv','idle','TV_Idle',24,true)
-    addAnimationByPrefix('streetTv','eye','TV_brutality',24,true)
-    addAnimationByPrefix('streetTv','error','TV_Error',24,true)
-    addAnimationByPrefix('streetTv','404','TV_Bluescreen',24,true)
-    addAnimationByPrefix('streetTv','alert','TV_Attention',32,false)
-    addAnimationByPrefix('streetTv','watch','TV_Watchout',24,true)
-    addAnimationByPrefix('streetTv','drop','TV_Drop',24,true)
-    addAnimationByPrefix('streetTv','sus','TV_sus',24,true)
-    addAnimationByPrefix('streetTv','instructions','TV_Instructions-Normal',24,true)
-    addAnimationByPrefix('streetTv','gl','TV_GoodLuck',24,true)
-    addAnimationByPrefix('streetTv','heart','TV_End',24,false)
-    addAnimationByPrefix('streetTv','eyeRight','TV_eyeRight',24,false)
-    addAnimationByPrefix('streetTv','eyeLeft','TV_eyeLeft',24,false)
-    setScrollFactor('streetTv',0.9,0.9)
-    playAnim('streetTv','idle')
-    scaleObject('streetTv',1.2,1.2)
-    addLuaSprite('streetTv',false)
+    makeAnimatedLuaSprite('streetTv', ruta .. 'TV_V5', -62, 540)
+    local anims = {
+        {'idle', 'TV_Idle'}, {'eye', 'TV_brutality'}, {'error', 'TV_Error'},
+        {'404', 'TV_Bluescreen'}, {'watch', 'TV_Watchout'}, {'drop', 'TV_Drop'},
+        {'sus', 'TV_sus'}, {'instructions', 'TV_Instructions-Normal'},
+        {'gl', 'TV_GoodLuck'}
+    }
+    for _, a in ipairs(anims) do
+        addAnimationByPrefix('streetTv', a[1], a[2], 24, true)
+    end
+    addAnimationByPrefix('streetTv', 'alert', 'TV_Attention', 32, false)
+    addAnimationByPrefix('streetTv', 'heart', 'TV_End', 24, false)
+    addAnimationByPrefix('streetTv', 'eyeLeft', 'TV_eyeLeft', 24, false)
+    addAnimationByPrefix('streetTv', 'eyeRight', 'TV_eyeRight', 24, false)
+    setScrollFactor('streetTv', 0.9, 0.9)
+    scaleObject('streetTv', 1.2, 1.2)
+    addLuaSprite('streetTv', false)
+    playAnim('streetTv', 'idle')
+
     if not lowQuality then
-        for gas = 1,2 do
-            local names = {'Left','Right'}
-            local pos = {{-880,-100},{920,-100}}
-            local obName = 'streetGas'..names[gas]
-            makeAnimatedLuaSprite(obName,'hazard/qt-port/stage/Gas_Release',pos[gas][1],pos[gas][2])
-            scaleObject(obName,2.5,2.5)
-            setProperty(obName..'.offset.x',0)
-            setProperty(obName..'.offset.y',0)
-            addAnimationByPrefix(obName,'burst','Gas_Release',38,false)
-            addAnimationByPrefix(obName,'burstALT','Gas_Release',49,false)
-            addAnimationByPrefix(obName,'burstFAST','Gas_Release',76,false)
-            setProperty(obName..'.alpha',0.001)
-            addLuaSprite(obName,true)
-            setScrollFactor(obName,0,0)
-            if gas == 1 then
-                setProperty(obName..'.angle',-31)
-            else
-                setProperty(obName..'.angle',31)
-            end
+        for _, g in ipairs({{'streetGasLeft', -880, -31}, {'streetGasRight', 920, 31}}) do
+            makeAnimatedLuaSprite(g[1], ruta .. 'Gas_Release', g[2], -100)
+            addAnimationByPrefix(g[1], 'burst', 'Gas_Release', 38, false)
+            addAnimationByPrefix(g[1], 'burstALT', 'Gas_Release', 49, false)
+            addAnimationByPrefix(g[1], 'burstFAST', 'Gas_Release', 76, false)
+            scaleObject(g[1], 2.5, 2.5)
+            setScrollFactor(g[1], 0, 0)
+            setProperty(g[1] .. '.angle', g[3])
+            setProperty(g[1] .. '.alpha', 0.001)
+            addLuaSprite(g[1], true)
         end
     end
 end
-function gasPlayAnim(anim)
-    if not lowQuality then
-        for gas = 1,2 do
-            local dir = {'Left','Right'}
-            local name = 'streetGas'..dir[gas]
-            objectPlayAnimation(name,anim,true)
-            setProperty(name..'.alpha',0.7)
-        end
+
+local function cambiarFondo(estado)
+    curState = estado
+    setProperty('streetBG.visible', estado == 0)
+    setProperty('streetBackError.visible', estado == 1)
+    setProperty('streetError.visible', estado == 2)
+    setProperty('streetFrontError.visible', estado == 2)
+    setProperty('streetGround.visible', estado ~= 2)
+
+    -- La tele acompana al fondo (salvo que el chart ponga otra cosa)
+    if getSongPosition() - ultimaTele > 50 then
+        tele(({[0] = 'idle', [1] = 'alert', [2] = '404'})[estado] or 'idle')
+    end
+
+    if estado == 1 then
+        cameraShake('game', 0.005, 0.2)
+    elseif estado == 2 then
+        cameraShake('game', 0.01, 0.5)
     end
 end
+
+local function soltarGas(tipo)
+    if lowQuality then return end
+    local mapa = {burstfast = 'burstALT', burstalt = 'burstALT', burstfaster = 'burstFAST'}
+    local anim = mapa[string.lower(tipo or '')] or 'burst'
+    for _, tag in ipairs({'streetGasLeft', 'streetGasRight'}) do
+        setProperty(tag .. '.alpha', 0.7)
+        playAnim(tag, anim, true)
+    end
+end
+
+function onUpdate(elapsed)
+    if curState == 1 and flashingLights then
+        setProperty('streetBackError.alpha', curStep % 2 == 0 and 0.7 or 1)
+    end
+end
+
+local function zoom(a, b)
+    triggerEvent('Add Camera Zoom', a or '0.0075', b or '0.015')
+end
+
 function onBeatHit()
-    if songName == 'Censory-Overload' then
-        if curBeat % 16 == 0 and curBeat >= 80 and curBeat <= 208 then
-                gasPlayAnim('burst')
-        elseif curBeat >= 304 and curBeat <= 432 then
-            triggerEvent('Add Camera Zoom','0.0075','0.015')
-            if curBeat % 8 == 0 then
-                gasPlayAnim('burstALT')
-            end
-        elseif curBeat >= 560 and curBeat <= 688 then
-            triggerEvent('Add Camera Zoom','0.0075','0.015')
-            if curBeat % 4 == 0 then
-                gasPlayAnim('burstFAST')
-            end
-        elseif curBeat >= 832 and curBeat <= 960 then
-            triggerEvent('Add Camera Zoom','0.0075','0.015')
-            if curBeat % 4 == 2 then
-                gasPlayAnim('burstFAST')
-            end
-        elseif curBeat == 702 then
-            gasPlayAnim('burst')
-        elseif curBeat == 976 or curBeat == 992 then
-            triggerEvent('Add Camera Zoom','0.031','0.062')
-        end
+    if cancion() ~= 'censory-overload' then return end
+    local b = curBeat
+
+    if b >= 80 and b <= 208 then
+        if b % 16 == 0 then soltarGas('burst') end
+    elseif b >= 304 and b <= 432 then
+        zoom()
+        if b % 8 == 0 then soltarGas('burstfast') end
+    elseif b >= 560 and b <= 688 then
+        zoom()
+        if b % 4 == 0 then soltarGas('burstfaster') end
+    elseif b >= 832 and b <= 960 then
+        zoom()
+        if b % 4 == 2 then soltarGas('burstfaster') end
+    elseif b == 702 then
+        soltarGas('burst')
+    elseif b == 976 or b == 992 then
+        zoom('0.031', '0.062')
     end
 end
-function onEvent(name,v1,v2)
+
+function onEvent(name, v1, v2)
+    local valor = string.lower(v1 or '')
+
     if name == 'streetBG state' then
-        local state = tonumber(v1)
-        if state == nil then
-            state = 0
-        end
-        if curState ~= state then
-            if curState == 0 or curState == 1 then
-                setProperty('streetBG.alpha',0.001)
-                if state ~= 1 then
-                    setProperty('streetGround.alpha',0.001)
-                end
-            elseif curState == 1 then
-                removeLuaSprite('streetBackError',false)
-            elseif curState == 2 then
-                removeLuaSprite('streetError',false)
-                removeLuaSprite('streetFrontError',false)
-            end
-            if state == 0 then
-                setProperty('streetBG.alpha',1)
-                setProperty('streetGround.alpha',1)
-            elseif state == 1 then
-                addLuaSprite('streetBackError',false)
-                setObjectOrder('streetBackError',getObjectOrder('streetBG'))
-            elseif state == 2 then
-                addLuaSprite('streetError',false)
-                setObjectOrder('streetError',getObjectOrder('streetBG'))
-                addLuaSprite('streetFrontError',false)
-                setObjectOrder('streetFrontError',getObjectOrder('streetGround'))
-            end
-            curState = state
-        end
-    elseif name == 'Gas Effect' then
-        local anim = string.lower(v1)
-        if anim == 'burstfast' then
-            anim = 'burstALT'
-        elseif anim == 'burstfaster' then
-            anim = 'burstFAST'
-        end
-        gasPlayAnim(anim)
+        local nombres = {alert = 1, alerta = 1, bsod = 2, ['404'] = 2, bluescreen = 2}
+        local estado = nombres[valor] or tonumber(valor) or 0
+        if estado < 0 or estado > 2 then estado = 0 end
+        if estado ~= curState then cambiarFondo(estado) end
+
     elseif name == 'streetTV state' then
-        local state = 0
-        local anims = {'idle','instructions','gl','alert','watch','eye','error','404','drop','heart','sus'}
-        if v1 ~= '' and v1 ~= '0' then
-            state = tonumber(v1)
+        local nombres = {bsod = '404', bluescreen = '404', ['404'] = '404', eyeleft = 'eyeLeft', eyeright = 'eyeRight'}
+        local anim = nombres[valor] or teles[tonumber(valor) or -1]
+        if not anim then
+            anim = (valor == '' or valor == '0') and 'idle' or valor
         end
-        if state < 1 or state > 8 then
-            state = 9
-        end
-        objectPlayAnimation('streetTv',anims[state],true)
+        ultimaTele = getSongPosition()
+        tele(anim)
+
+    elseif name == 'Gas Effect' or name == 'Play Gas' then
+        soltarGas(v1)
     end
 end

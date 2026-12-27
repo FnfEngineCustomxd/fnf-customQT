@@ -51,6 +51,7 @@ class InitState extends MusicBeatState
 		trace("Loading game settings");
 		ClientPrefs.loadPrefs();
 		backend.AssetToggles.apply();
+		backend.Wallpaper404.restore();
 
 		trace("Loading translations");
 		Language.reloadPhrases();
@@ -94,7 +95,24 @@ class InitState extends MusicBeatState
 		}else
 		#end
 		#end
-		if (FlxG.save.data.flashing == null)
+		if (backend.Wallpaper404.supported)
+		{
+			var notice:String = "AVISO\n\nEn el error 404, este engine puede cambiar\nel fondo de pantalla de tu dispositivo\nguardando antes el tuyo y devolviéndolo después.\nEn Android puede pedir acceso a tus archivos.\n\n"
+				+ (controls.mobileC ? "A" : "ENTER") + ": permitir\n" + (controls.mobileC ? "B" : "ESCAPE") + ": no permitir";
+			var next:flixel.FlxState = FlxG.save.data.flashing == null ? new FlashingState(new TitleState()) : new TitleState();
+			var choose = function(allow:Bool)
+			{
+				ClientPrefs.data.wallpaper404 = allow;
+				ClientPrefs.saveSettings();
+				if (allow)
+					backend.Wallpaper404.requestPermission();
+			};
+			controls.isInSubstate = false;
+			FlxTransitionableState.skipNextTransIn = true;
+			FlxTransitionableState.skipNextTransOut = true;
+			MusicBeatState.switchState(new WarningState(notice, () -> choose(true), () -> choose(false), next));
+		}
+		else if (FlxG.save.data.flashing == null)
 		{
 			controls.isInSubstate = false;
 			FlxTransitionableState.skipNextTransIn = true;
