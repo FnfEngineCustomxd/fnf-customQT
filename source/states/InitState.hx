@@ -38,9 +38,6 @@ class InitState extends MusicBeatState
 		backend.Native.fixScaling();
 		#end
 
-		#if CHECK_FOR_UPDATES
-		fetchUpdateData();
-		#end
 
 		trace("checking asset list cache");
 		if(NativeFileSystem.openFlAssets?.length == 0){
@@ -120,33 +117,4 @@ class InitState extends MusicBeatState
 		}
 	}
 
-	#if CHECK_FOR_UPDATES
-	function fetchUpdateData()
-	{
-		if (ClientPrefs.data.checkForUpdates)
-		{
-			trace('checking for update');
-			var http = new haxe.Http("https://raw.githubusercontent.com/mikolka9144/P-Slice/master/gitVersion.txt");
-
-			http.onData = function(data:String)
-			{
-				updateVersion = data.split('\n')[0].trim();
-				var curVersion:String = MainMenuState.pSliceVersion.trim();
-				trace('version online: ' + updateVersion + ', your version: ' + curVersion);
-				if (updateVersion != curVersion)
-				{
-					trace('versions arent matching!');
-					mustUpdate = true;
-				}
-			}
-
-			http.onError = function(error)
-			{
-				trace('error: $error');
-			}
-
-			http.request();
-		}
-	}
-	#end
 }
