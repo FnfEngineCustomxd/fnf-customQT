@@ -38,7 +38,7 @@ class ImportSectionSubstate extends MusicBeatSubstate
 	var side:Int = 0; // 0 ambos, 1 jugador, 2 oponente, 3 sin notas
 	var swap:Bool = false;
 	var useEvents:Bool = true;
-	var replace:Bool = false;
+	var replaceOld:Bool = false;
 
 	var cam:FlxCamera;
 	var buttons:Array<{back:FlxSprite, text:FlxText, click:Void->Void}> = [];
@@ -86,7 +86,7 @@ class ImportSectionSubstate extends MusicBeatSubstate
 		options.push(button(30, 386, 185, 52, '', () -> { side = (side + 1) % 4; refresh(); }));
 		options.push(button(221, 386, 165, 52, '', () -> { swap = !swap; refresh(); }));
 		options.push(button(392, 386, 135, 52, '', () -> { useEvents = !useEvents; refresh(); }));
-		options.push(button(533, 386, 157, 52, '', () -> { replace = !replace; refresh(); }));
+		options.push(button(533, 386, 157, 52, '', () -> { replaceOld = !replaceOld; refresh(); }));
 
 		for (i => step in [-5, -1, 1, 5])
 			button(30 + i * 76 + (i > 1 ? 260 : 0), 450, 70, 48, step > 0 ? '+$step' : '$step', () -> moveTarget(step));
@@ -335,7 +335,7 @@ class ImportSectionSubstate extends MusicBeatSubstate
 		options[0].text.text = 'Copiar: ' + ['AMBOS', 'JUGADOR', 'OPONENTE', 'SIN NOTAS'][side];
 		options[1].text.text = 'Cambiar de lado: ' + (swap ? 'SÍ' : 'NO');
 		options[2].text.text = 'Eventos: ' + (useEvents ? 'SÍ' : 'NO');
-		options[3].text.text = 'Reemplazar: ' + (replace ? 'SÍ' : 'NO');
+		options[3].text.text = 'Reemplazar: ' + (replaceOld ? 'SÍ' : 'NO');
 
 		for (i => cell in cells)
 		{
@@ -382,7 +382,7 @@ class ImportSectionSubstate extends MusicBeatSubstate
 			text += 'Primera nota: ${clock(targetTime(fit[0].beat))}. Última: ${clock(targetTime(fit[fit.length - 1].beat))}. Total: ${fit.length}\n';
 		else
 			text += 'No entra ninguna nota.\n';
-		text += existing == 0 ? 'Esa zona está vacía.' : (replace ? 'OJO: se borrarán $existing notas tuyas.' : 'Ya tienes $existing notas ahí: se juntarán.');
+		text += existing == 0 ? 'Esa zona está vacía.' : (replaceOld ? 'OJO: se borrarán $existing notas tuyas.' : 'Ya tienes $existing notas ahí: se juntarán.');
 		if (lost > 0) text += '\nNO CABEN $lost notas: tu canción se acaba antes.';
 		preview.text = text;
 		drawViews(clip, times);
@@ -421,7 +421,7 @@ class ImportSectionSubstate extends MusicBeatSubstate
 		for (note in mine.notes)
 		{
 			if (note[0] < start - 1 || note[0] >= start + size - 1) continue;
-			var removed:Bool = replace && clip.useNotes && offset >= -0.001 && offset < clip.length - 0.001 && affected(Std.int(note[1]), clip.side);
+			var removed:Bool = replaceOld && clip.useNotes && offset >= -0.001 && offset < clip.length - 0.001 && affected(Std.int(note[1]), clip.side);
 			if (removed) continue;
 			kept++;
 			noteDot(GRID_X2, Std.int(note[1]), (note[0] - start) / size, note[2] / size, true);
@@ -469,7 +469,7 @@ class ImportSectionSubstate extends MusicBeatSubstate
 			preview.text = 'No hay nada que copiar en ese rango.';
 			return;
 		}
-		onImport(clip, replace);
+		onImport(clip, replaceOld);
 		close();
 	}
 
