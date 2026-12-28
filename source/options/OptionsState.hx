@@ -38,6 +38,9 @@ class OptionsState extends MusicBeatState
 
 	function openSelectedSubstate(label:String) {
 		if (label != "Adjust Delay and Combo")
+			ClientPrefs.toggleVolumeKeys(true);
+
+		if (label != "Adjust Delay and Combo")
 			funnyCam.visible = persistentUpdate = false;
 
 		switch(label)
@@ -67,6 +70,8 @@ class OptionsState extends MusicBeatState
 				openSubState(new options.EngineAssetsSubState());
 			case 'Others':
 				openSubState(new options.OtherSettingsSubState());
+			case 'Cheats':
+				openSubState(new options.CheatsSubState());
 			case 'KB Dodge':
 				openSubState(new options.KBDodgeSettingsSubState());
 			case 'Adjust Delay and Combo':
@@ -112,6 +117,11 @@ class OptionsState extends MusicBeatState
 		bg.screenCenter();
 		add(bg);
 
+		if (ClientPrefs.data.cheatsUnlocked)
+			options.insert(options.indexOf('KB Dodge') + 1, 'Cheats');
+		// En el menú principal de opciones el 0 es parte del código, no "silenciar"
+		ClientPrefs.toggleVolumeKeys(false);
+
 		grpOptions = new FlxTypedGroup<Alphabet>();
 		add(grpOptions);
 
@@ -156,6 +166,12 @@ class OptionsState extends MusicBeatState
 	{
 		super.closeSubState();
 		ClientPrefs.saveSettings();
+		ClientPrefs.toggleVolumeKeys(false);
+		holdTime = 0;
+		typed = '';
+		// Recién desbloqueado: se recarga el menú para que salga "Cheats"
+		if (ClientPrefs.data.cheatsUnlocked && options.indexOf('Cheats') < 0)
+			MusicBeatState.resetState();
 		#if DISCORD_ALLOWED
 		DiscordClient.changePresence("Options Menu", null);
 		#end
@@ -171,6 +187,7 @@ class OptionsState extends MusicBeatState
 	override function update(elapsed:Float) {
 		super.update(elapsed);
 		if(exiting) return;
+		if (subState == null && !ClientPrefs.data.cheatsUnlocked && checkSecret(elapsed)) return;
 
 		if (controls.UI_UP_P){
 			FlxG.sound.play(Paths.sound('scrollMenu'));
@@ -200,6 +217,77 @@ class OptionsState extends MusicBeatState
 		else if (controls.ACCEPT) openSelectedSubstate(options[curSelected]);
 	}
 	
+	var typed:String = '';
+	var typedIdle:Float = 0;
+	var holdTime:Float = 0;
+	var holdY:Float = 0;
+
+	/** PC: escribir 404. Táctil: dejar pulsado "KB Dodge" 8 segundos para abrir el teclado. */
+	function checkSecret(elapsed:Float):Bool
+	{
+		typedIdle += elapsed;
+		if (typedIdle > 2)
+			typed = '';
+		var digit:String = null;
+		if (FlxG.keys.anyJustPressed([FOUR, NUMPADFOUR]))
+			digit = '4';
+		else if (FlxG.keys.anyJustPressed([ZERO, NUMPADZERO]))
+			digit = '0';
+		else if (FlxG.keys.justPressed.ANY)
+			typed = '';
+
+		if (digit != null)
+		{
+			typedIdle = 0;
+			typed += digit;
+			if (typed.endsWith(backend.Cheats.CODE))
+			{
+				ClientPrefs.data.cheatsUnlocked = true;
+				ClientPrefs.saveSettings();
+				FlxG.sound.play(Paths.sound('confirmMenu'));
+				MusicBeatState.resetState();
+				exiting = true;
+				return true;
+			}
+		}
+
+		var item = grpOptions.members[options.indexOf('KB Dodge')];
+		var held:Bool = false;
+		var y:Float = 0;
+		#if mobile
+		for (touch in FlxG.touches.list)
+			if (touch.pressed && touch.overlaps(item, funnyCam))
+			{
+				held = true;
+				y = touch.viewY;
+			}
+		#else
+		if (FlxG.mouse.pressed && FlxG.mouse.overlaps(item, funnyCam))
+		{
+			held = true;
+			y = FlxG.mouse.viewY;
+		}
+		#end
+
+		// Arrastrar la lista no cuenta como mantener pulsado
+		if (!held || (holdTime > 0 && Math.abs(y - holdY) > 30))
+		{
+			holdTime = 0;
+			return false;
+		}
+		if (holdTime == 0)
+			holdY = y;
+		holdTime += elapsed;
+		if (holdTime < 8)
+			return false;
+
+		holdTime = 0;
+		funnyCam.visible = persistentUpdate = false;
+		ClientPrefs.toggleVolumeKeys(true);
+		openSubState(new substates.CheatCodeSubState());
+		return true;
+	}
+
 	function changeSelection(delta:Float,usePrecision:Bool = false) {
 		if(usePrecision) {
 			if(delta != 0) FlxG.sound.play(Paths.sound('scrollMenu'), 0.4);
@@ -238,6 +326,7 @@ class OptionsState extends MusicBeatState
 
 	override function destroy()
 	{
+		ClientPrefs.toggleVolumeKeys(true);
 		ClientPrefs.loadPrefs();
 		super.destroy();
 	}

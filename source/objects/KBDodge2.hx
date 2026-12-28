@@ -303,7 +303,7 @@ class KBDodge2 extends FlxBasic
 			dodgeEnabled = false;
 
 		// Siempre se puede esquivar, igual que en KBDodge
-		if (input.update(true, !dodging || game.sawImmune))
+		if (input.update(true, !dodging))
 			bfDodge();
 
 		if (autoPrepareBeats.length > 0)
@@ -367,8 +367,8 @@ class KBDodge2 extends FlxBasic
 	// ----------------------------------------------------------------------
 	function dodgeLength():Float
 	{
-		var length:Float = assist.duration(dodgeDuration);
-		return game.sawImmune ? Math.max(length, AUTO_DURATION / game.playbackRate) : length;
+		// El auto-esquive dura lo mismo que uno normal (dodgeDuration ya incluye playbackRate)
+		return game.sawImmune ? dodgeDuration : assist.duration(dodgeDuration);
 	}
 
 	function bfDodge():Void
@@ -376,10 +376,9 @@ class KBDodge2 extends FlxBasic
 		if (dodging && !game.sawImmune)
 			return;
 
-		disableNotes();
+		if (hurtTimer != null)
+			hurtTimer.cancel();
 		playBFAnim('dodge');
-		if (game.sawImmune)
-			holdDodge();
 		if (ClientPrefs.data.kbDodgeSound)
 			playSnd(DODGE_SOUND);
 
@@ -394,8 +393,7 @@ class KBDodge2 extends FlxBasic
 
 	function onDodgeEnd(_:FlxTimer):Void
 	{
-		unholdDodge();
-		if (game.boyfriend != null)
+		if (game.boyfriend != null && game.boyfriend.getAnimationName() == 'dodge')
 		{
 			game.boyfriend.specialAnim = false;
 			game.boyfriend.dance();
@@ -406,46 +404,6 @@ class KBDodge2 extends FlxBasic
 	function onCooldownEnd(_:FlxTimer):Void
 	{
 		canDodge = true;
-	}
-
-	/** Las notas cercanas no deben pisar la animación de esquive. */
-	// Auto-esquive / botplay: el esquive se queda puesto hasta que la sierra pasa
-	static inline var AUTO_DURATION:Float = 0.45;
-	var heldChar:Character;
-	var heldSkipDance:Bool = false;
-
-	function holdDodge():Void
-	{
-		var bf = game.boyfriend;
-		if (bf == null)
-			return;
-		if (heldChar != bf)
-		{
-			unholdDodge();
-			heldChar = bf;
-			heldSkipDance = bf.skipDance;
-		}
-		// Sin specialAnim no vuelve a idle al acabar los frames; skipDance frena el baile
-		bf.specialAnim = false;
-		bf.skipDance = true;
-	}
-
-	function unholdDodge():Void
-	{
-		if (heldChar != null)
-			heldChar.skipDance = heldSkipDance;
-		heldChar = null;
-	}
-
-	function disableNotes():Void
-	{
-		if (game.notes == null)
-			return;
-		for (note in game.notes)
-		{
-			if (note.mustPress && note.strumTime - Conductor.songPosition <= dodgeLength() * 1005)
-				note.noAnimation = true;
-		}
 	}
 
 	function playBFAnim(name:String):Void
@@ -767,7 +725,7 @@ class KBDodge2 extends FlxBasic
 
 	function onHurtEnd(_:FlxTimer):Void
 	{
-		if (game.boyfriend != null && !dodging)
+		if (game.boyfriend != null && !dodging && game.boyfriend.getAnimationName() == 'hurt')
 		{
 			game.boyfriend.specialAnim = false;
 			game.boyfriend.dance();

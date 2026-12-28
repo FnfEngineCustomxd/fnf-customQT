@@ -219,7 +219,7 @@ class KBDodge extends FlxBasic
 		super.update(elapsed);
 		assist.tick();
 
-		if (input.update(true, !dodging || game.sawImmune))
+		if (input.update(true, !dodging))
 			dodge();
 
 		if (vignette != null && vignette.alpha > 0)
@@ -254,22 +254,13 @@ class KBDodge extends FlxBasic
 		if (ClientPrefs.data.kbDodgeSound)
 			playSnd('dodge');
 
-		var length:Float = assist.duration(dodgeDuration);
-		if (game.sawImmune)
-			length = Math.max(length, AUTO_DURATION / game.playbackRate);
-
-		if (game.notes != null)
-			for (note in game.notes)
-				if (note.mustPress && note.strumTime - Conductor.songPosition <= length * 1000)
-					note.noAnimation = true;
+		// El auto-esquive dura lo mismo que uno normal: se lanza justo al disparar la sierra
+		var length:Float = (game.sawImmune ? dodgeDuration : assist.duration(dodgeDuration)) / game.playbackRate;
 
 		playAnim(game.boyfriend, 'dodge');
-		if (game.sawImmune)
-			holdDodge();
 		dodgeTimer.start(length, function(_)
 		{
 			dodging = false;
-			unholdDodge();
 			release(game.boyfriend);
 		});
 	}
@@ -280,7 +271,7 @@ class KBDodge extends FlxBasic
 			return;
 		gfDodging = true;
 		playAnim(game.gf, 'dodge');
-		gfTimer.start(dodgeDuration, function(_)
+		gfTimer.start(dodgeDuration / game.playbackRate, function(_)
 		{
 			gfDodging = false;
 			release(game.gf);
@@ -295,37 +286,10 @@ class KBDodge extends FlxBasic
 		char.specialAnim = true;
 	}
 
-	// Auto-esquive / botplay: el esquive se queda puesto hasta que la sierra pasa
-	static inline var AUTO_DURATION:Float = 0.45;
-	var heldChar:Character;
-	var heldSkipDance:Bool = false;
-
-	function holdDodge():Void
-	{
-		var bf = game.boyfriend;
-		if (bf == null)
-			return;
-		if (heldChar != bf)
-		{
-			unholdDodge();
-			heldChar = bf;
-			heldSkipDance = bf.skipDance;
-		}
-		// Sin specialAnim no vuelve a idle al acabar los frames; skipDance frena el baile
-		bf.specialAnim = false;
-		bf.skipDance = true;
-	}
-
-	function unholdDodge():Void
-	{
-		if (heldChar != null)
-			heldChar.skipDance = heldSkipDance;
-		heldChar = null;
-	}
-
 	function release(char:Character):Void
 	{
-		if (char == null)
+		// Si ya está en otra animación (cantando, herido) no se corta
+		if (char == null || char.getAnimationName() != 'dodge')
 			return;
 		char.specialAnim = false;
 		char.dance();

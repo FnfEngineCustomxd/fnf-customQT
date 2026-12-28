@@ -2436,6 +2436,10 @@ class FreeplayState extends MusicBeatSubstate
 
 	public static function build(?params:FreeplayStateParams, ?stickers:StickerSubState):MusicBeatState
 	{
+		// Todas las salidas a Freeplay pasan por aqui: respeta "Old Freeplay Menu" y la falta de bf.json
+		if (ClientPrefs.data.oldFreeplay || !available())
+			return new states.FreeplayStatePsych();
+
 		var result = new MainMenuState(true);
 		result.openSubState(new FreeplayState(params, stickers));
 		result.persistentUpdate = false;

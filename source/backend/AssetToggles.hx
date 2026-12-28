@@ -25,7 +25,7 @@ class AssetToggles
 
 	// Imágenes sueltas que los menús necesitan
 	static final MENU_IMAGES:Array<String> = [
-		'alphabet', 'menu', 'checkbox', 'campaign_menu', 'modsmenu', 'unknownmod', 'funkay', 'controllertype', 'cursor', 'loading'
+		'alphabet', 'menu', 'checkbox', 'campaign_menu', 'modsmenu', 'unknownmod', 'funkay', 'controllertype', 'cursor', 'loading', 'logo', 'gfdance', 'titleenter', 'newgrounds'
 	];
 
 	static function isOptionalImage(path:String, group:String):Bool

@@ -79,6 +79,11 @@ import states.InitState;
 	public var kbSawX:Float = 0;
 	public var kbSawY:Float = 0;
 	public var kbHitLimit:Int = 8; // última opción elegida en el menú "Sawblade Hits Limit"
+	public var cheatsUnlocked:Bool = false;
+	public var cheatAutoDodge:Bool = false;
+	public var cheatInfiniteHealth:Bool = false;
+	public var cheatBotplay:Bool = false;
+	public var cheatSpeed:Float = 1;
 	public var pauseButton:Bool = true;
 	public var centerRatings:Bool = true;
 	public var keepComboOnBad:Bool = true;

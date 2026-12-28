@@ -346,6 +346,16 @@ class PlayState extends MusicBeatState
 		cpuControlled = ClientPrefs.getGameplaySetting('botplay');
 		guitarHeroSustains = ClientPrefs.data.guitarHeroSustains;
 
+		// Cheats: usedPauseHelp ya impide guardar récords y logros
+		if (backend.Cheats.active())
+		{
+			usedPauseHelp = true;
+			autoDodge = backend.Cheats.autoDodge();
+			if (backend.Cheats.botplay())
+				cpuControlled = true;
+			playbackRate *= backend.Cheats.speed();
+		}
+
 		// var gameCam:FlxCamera = FlxG.camera;
 		camGame = initPsychCamera();
 		camHUD = new PsychCamera();
@@ -2469,6 +2479,12 @@ public var gameOverTimer:FlxTimer;
 
 function doDeathCheck(?skipHealthCheck:Bool = false)
 {
+	if (backend.Cheats.infiniteHealth() && !isDead)
+	{
+		if (health < 0.1)
+			health = 0.1;
+		return false;
+	}
 	if (((skipHealthCheck && instakillOnMiss) || health <= 0) && !practiceMode && !isDead && gameOverTimer == null)
 	{
 		var ret:Dynamic = callOnScripts('onGameOver', null, true);
@@ -2478,6 +2494,7 @@ function doDeathCheck(?skipHealthCheck:Bool = false)
 			boyfriend.stunned = true;
 			if (kbDodge2 != null)
 				kbDodge2.onGameOver();
+			objects.FakeWindow.close();
 			deathCounter++;
 
 			paused = true;
@@ -3161,7 +3178,7 @@ function zoomIntoResultsScreen(isNewHighscore:Bool, scoreData:SaveScoreData, pre
 		var resultingAccuracy = Math.min(1, scoreData.accPoints / scoreData.totalNotesHit);
 		var comboBreakCount = scoreData.missed+scoreData.bad+scoreData.shit;
 		var fpRank = Scoring.calculateRankFromData(scoreData.score, resultingAccuracy, comboBreakCount== 0) ?? SHIT;
-		if (isNewHighscore && !isStoryMode)
+		if (isNewHighscore && !isStoryMode && !backend.Cheats.active())
 		{
 			camOther.fade(FlxColor.BLACK, 0.6, false, () ->
 			{
@@ -4030,7 +4047,10 @@ public function goodNoteHit(note:Note):Void
 				animCheck = 'cheer';
 			}
 
-			if (char != null)
+			// Las notas no pisan el esquive, aunque aparezcan después de empezarlo
+			var kbBusy:Bool = !note.gfNote && ((kbDodge != null && kbDodge.dodging) || (kbDodge2 != null && kbDodge2.dodging));
+
+			if (char != null && !kbBusy)
 			{
 				var canPlay:Bool = true;
 				if (note.isSustainNote)

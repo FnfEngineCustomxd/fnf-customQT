@@ -51,7 +51,11 @@ class InitState extends MusicBeatState
 		trace("Loading game settings");
 		ClientPrefs.loadPrefs();
 		backend.AssetToggles.apply();
-		backend.Wallpaper404.restore();
+		// Un fallo aquí nunca debe dejar el juego en negro
+		try
+			backend.Wallpaper404.restore()
+		catch (e:Dynamic)
+			trace('Wallpaper404: $e');
 
 		trace("Loading translations");
 		Language.reloadPhrases();
@@ -105,12 +109,27 @@ class InitState extends MusicBeatState
 				ClientPrefs.data.wallpaper404 = allow;
 				ClientPrefs.saveSettings();
 				if (allow)
-					backend.Wallpaper404.requestPermission();
+				{
+					try
+						backend.Wallpaper404.requestPermission()
+					catch (e:Dynamic)
+						trace('Wallpaper404: $e');
+				}
 			};
 			controls.isInSubstate = false;
 			FlxTransitionableState.skipNextTransIn = true;
 			FlxTransitionableState.skipNextTransOut = true;
-			MusicBeatState.switchState(new WarningState(notice, () -> choose(true), () -> choose(false), next));
+			// Se cambia de estado cuando InitState ya terminó de crearse
+			new FlxTimer().start(0.05, function(_)
+			{
+				try
+					MusicBeatState.switchState(new WarningState(notice, () -> choose(true), () -> choose(false), next))
+				catch (e:Dynamic)
+				{
+					trace('Aviso 404: $e');
+					MusicBeatState.switchState(next);
+				}
+			});
 		}
 		else if (FlxG.save.data.flashing == null)
 		{

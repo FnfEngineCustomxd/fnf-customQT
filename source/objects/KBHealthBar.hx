@@ -59,7 +59,7 @@ class KBHealthBar
 			sprite.x = game.healthBar.x + (BAR_WIDTH - (BAR_WIDTH * (maxHP / 2)));
 			sprite.y = game.healthBar.y;
 		}
-		if (maxHP > 0 && game.health < maxHP && !game.practiceMode)
+		if (maxHP > 0 && game.health < maxHP && !game.practiceMode && !backend.Cheats.infiniteHealth())
 		{
 			var reason:String = game.deathReason; // la causa es el golpe que bajó la vida
 			game.health = 0;
