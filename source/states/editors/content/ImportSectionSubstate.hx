@@ -72,6 +72,8 @@ class ImportSectionSubstate extends MusicBeatSubstate
 
 		button(x + 60, y + 364, 'IMPORTAR', confirm, 180);
 		button(x + 260, y + 364, 'Cancelar', close, 180);
+		// Sin esto los botones miden el toque con la cámara del grid (desplazada) y no responden
+		for (member in members) member.cameras = cameras;
 		refresh();
 		super.create();
 	}
