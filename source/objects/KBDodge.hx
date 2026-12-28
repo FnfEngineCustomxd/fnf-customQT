@@ -168,6 +168,8 @@ class KBDodge extends FlxBasic
 		if (ClientPrefs.data.kbSawVisible)
 			Paths.image('hazard/qt-port/sawkillanimation2');
 
+		fx.warmUp([alert, alert5, alert6]);
+
 		game.add(this);
 		game.add(alert);
 		game.add(alert5);

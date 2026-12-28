@@ -76,6 +76,7 @@ class KBEffects
 	var filterV2:ShaderFilter;
 	var wave:Float = 1;
 	var active:Bool = false;
+	var warm:Int = 3; // primeros frames con el filtro puesto para compilar el shader ya
 	#end
 
 	static inline var GENERATED:Int = 1;
@@ -156,8 +157,33 @@ class KBEffects
 		#end
 	}
 
+	/**
+	 * Calcula al cargar el color de cada alerta. Con el cacheo en GPU hay que
+	 * releer el PNG, y hacerlo en plena canción daba un tirón.
+	 */
+	public function warmUp(alerts:Array<FlxSprite>):Void
+	{
+		if (!ClientPrefs.data.kbVignetteColor)
+			return;
+		for (alert in alerts)
+		{
+			if (alert == null || alert.graphic == null)
+				continue;
+			var bitmap:BitmapData = alert.graphic.bitmap;
+			if (bitmap == null || !bitmap.readable)
+				bitmap = mikolka.funkin.custom.NativeFileSystem.getBitmap(alert.graphic.key);
+			if (bitmap == null)
+				continue;
+			for (name in alert.animation.getNameList())
+			{
+				alert.animation.play(name, true);
+				colorOf(alert, bitmap);
+			}
+		}
+	}
+
 	/** Color vivo más repetido en el frame actual de la alerta. */
-	function colorOf(alert:FlxSprite):Int
+	function colorOf(alert:FlxSprite, ?source:BitmapData):Int
 	{
 		if (alert == null || alert.frame == null || alert.graphic == null)
 			return DEFAULT_COLOR;
@@ -166,7 +192,7 @@ class KBEffects
 		if (colors.exists(key))
 			return colors.get(key);
 
-		var bitmap:BitmapData = alert.graphic.bitmap;
+		var bitmap:BitmapData = source != null ? source : alert.graphic.bitmap;
 		// Con el cacheo en GPU los píxeles ya no se pueden leer: se vuelve a abrir el archivo
 		if (bitmap == null || !bitmap.readable)
 			bitmap = mikolka.funkin.custom.NativeFileSystem.getBitmap(alert.graphic.key);
@@ -232,7 +258,9 @@ class KBEffects
 		wave = Math.min(1, wave + 2.2 * elapsed);
 
 		// El filtro solo existe mientras hay efecto, para no gastar GPU
-		var wanted:Bool = amount > 0 || glitch > 0;
+		var wanted:Bool = amount > 0 || glitch > 0 || warm > 0;
+		if (warm > 0)
+			warm--;
 		if (wanted)
 		{
 			for (s in [shader, shaderV2])

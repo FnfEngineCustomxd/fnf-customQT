@@ -151,14 +151,25 @@ class EventMetaNote extends MetaNote
 		eventText.scrollFactor.x = 0;
 		updateEventText();
 	}
+	// Comprobar en disco si cada evento tiene icono es lento: se recuerda por nombre
+	static var iconPaths:Map<String, String> = [];
+
+	public static function clearIconCache()
+		iconPaths.clear();
+
 	function loadIcon(){
-		if(events.length>1){
-			loadGraphic(Paths.image('editors/eventIcon-many'));
+		var icon:String = 'editors/eventIcon-many';
+		if(events.length <= 1)
+		{
+			var name:String = events[0][0];
+			icon = iconPaths.get(name);
+			if(icon == null)
+			{
+				icon = Paths.fileExists('images/editors/events/$name.png', IMAGE) ? 'editors/events/$name' : 'editors/eventIcon';
+				iconPaths.set(name, icon);
+			}
 		}
-		else if(Paths.fileExists('images/editors/events/${events[0][0]}.png',IMAGE)){
-			loadGraphic(Paths.image('editors/events/${events[0][0]}'));
-		}
-		else loadGraphic(Paths.image('editors/eventIcon'));
+		loadGraphic(Paths.image(icon));
 		setGraphicSize(ChartingState.GRID_SIZE);
 		updateHitbox();
 	}

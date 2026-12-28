@@ -541,6 +541,8 @@ class BaseOptionsMenu extends MusicBeatSubstate
 		option.text = text.replace('%v', val).replace('%d', def);
 	}
 
+	var shownSelected:Int = -1;
+
 	function changeSelection(delta:Float, usePrecision:Bool = false)
 	{
 		if (usePrecision)
@@ -554,13 +556,20 @@ class BaseOptionsMenu extends MusicBeatSubstate
 			if(curSelected != Math.round(curSelectedPartial)) FlxG.sound.play(Paths.sound('scrollMenu'));
 			curSelected = Math.round(curSelectedPartial);
 		}
+		for (num => item in grpOptions.members)
+			item.targetY = num - curSelectedPartial;
+
+		// Al deslizar el dedo, lo demás solo cambia cuando cambia la opción marcada
+		if (!usePrecision && curSelected == shownSelected)
+			return;
+		shownSelected = curSelected;
+
 		descText.text = optionsArray[curSelected].description;
 		descText.screenCenter(Y);
 		descText.y += 270;
 
 		for (num => item in grpOptions.members)
 		{
-			item.targetY = num - curSelectedPartial;
 			item.alpha = 0.6;
 			if (num == curSelected)
 				item.alpha = 1;

@@ -2294,6 +2294,8 @@ class FreeplayState extends MusicBeatSubstate
 		}
 	}
 
+	var previewTimer:FlxTimer;
+
 	function changeSelection(change:Int = 0, updateCardPosition:Bool = true):Void
 	{
 		var prevSelected:Int = curSelected;
@@ -2360,8 +2362,15 @@ class FreeplayState extends MusicBeatSubstate
 			if (daSongCapsule.songData != null)
 				FreeplayHelpers.loadDiffsFromWeek(daSongCapsule.songData);
 
-			FlxG.sound.music.pause(); // muting previous track must be done NOW
-			FlxTimer.wait(FADE_IN_DELAY, playCurSongPreview.bind(daSongCapsule)); // Wait a little before trying to pull a Inst file
+			// Con la previa apagada no se carga ningún audio al moverse por la lista
+			if (ClientPrefs.data.freeplayPreview)
+			{
+				FlxG.sound.music.pause(); // muting previous track must be done NOW
+				// Solo queda pendiente la última canción marcada
+				if (previewTimer != null)
+					previewTimer.cancel();
+				previewTimer = FlxTimer.wait(FADE_IN_DELAY, playCurSongPreview.bind(daSongCapsule)); // Wait a little before trying to pull a Inst file
+			}
 
 			tweenCurSongColor(daSongCapsule);
 			curCapsule.selected = true;

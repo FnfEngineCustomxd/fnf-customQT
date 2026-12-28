@@ -20,6 +20,7 @@ class OptimizationSubState extends BaseOptionsMenu
 		toggle('Simple Rating Animation', 'No bounce on rating and combo: fewer tweens per note.', 'optSimpleRating');
 		toggle('Camera Zooms', 'Camera zoom on the beat.', 'camZooms');
 		toggle('Smart Icon Update', 'Only resizes health icons while they are moving.', 'optIconScale');
+		toggle('Freeplay Song Preview', 'Plays a preview of the marked song. Turn off to scroll without stutters.', 'freeplayPreview');
 		toggle('Skip Unused Scripts', 'No per-frame script calls when the song has no scripts.', 'optScriptSkip');
 
 		var option:Option = new Option('Framerate', 'FPS limit. 60 keeps phones cooler.', 'framerate', INT);

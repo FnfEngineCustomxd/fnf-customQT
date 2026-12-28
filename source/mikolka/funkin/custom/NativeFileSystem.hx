@@ -24,13 +24,50 @@ class NativeFileSystem
 {
 	public static var openFlAssets:Array<String> = null;
 
+	#if OPENFL_LOOKUP
+	// Índice de openFlAssets: antes cada archivo que no existía recorría la lista entera
+	static var index:{source:Array<String>, length:Int, files:Map<String, Bool>, sorted:Array<String>} = null;
+
+	static function assetIndex()
+	{
+		var current = index;
+		if (current == null || current.source != openFlAssets || current.length != openFlAssets.length)
+		{
+			var sorted:Array<String> = openFlAssets.copy();
+			sorted.sort((a, b) -> a < b ? -1 : (a > b ? 1 : 0));
+			index = current = {source: openFlAssets, length: openFlAssets.length, files: [for (file in sorted) file => true], sorted: sorted};
+		}
+		return current;
+	}
+
+	static function hasAsset(path:String):Bool
+		return assetIndex().files.exists(path);
+
+	/** Si algún asset empieza por ese texto. strict = sin contar el texto exacto. */
+	static function hasPrefix(prefix:String, strict:Bool):Bool
+	{
+		var sorted = assetIndex().sorted;
+		var low:Int = 0;
+		var high:Int = sorted.length;
+		while (low < high)
+		{
+			var mid:Int = (low + high) >> 1;
+			if (sorted[mid] < prefix) low = mid + 1;
+			else high = mid;
+		}
+		while (strict && low < sorted.length && sorted[low] == prefix)
+			low++;
+		return low < sorted.length && sorted[low].startsWith(prefix);
+	}
+	#end
+
 	public static function getContent(path:String):Null<String>
 	{
 		var isModded = path.startsWith("mods");
 		#if OPENFL_LOOKUP
 		if (!isModded)
 		{
-			var openfl_content = (openFlAssets.contains(path)) ? Assets.getText(path) : null;
+			var openfl_content = hasAsset(path) ? Assets.getText(path) : null;
 			if (openfl_content != null)
 				return openfl_content;
 		}
@@ -56,7 +93,7 @@ class NativeFileSystem
 		var isModded = path.startsWith("mods");
 
 		#if OPENFL_LOOKUP
-		if (#if NATIVE_LOOKUP !isModded && #end openFlAssets.contains(path))
+		if (#if NATIVE_LOOKUP !isModded && #end hasAsset(path))
 		{
 			var result = OpenFlAssets.getBitmapData(path);
 			return result;
@@ -93,7 +130,7 @@ class NativeFileSystem
 		#if OPENFL_LOOKUP
 		if (!isModded)
 		{
-			if (openFlAssets.contains(path))
+			if (hasAsset(path))
 			{
 				var result = OpenFlAssets.getSound(path);
 				#if nativesys_profile
@@ -129,10 +166,10 @@ class NativeFileSystem
 		#if OPENFL_LOOKUP
 		if (!isModded)
 		{
-			var isFile = openFlAssets.contains(path);
+			var isFile = hasAsset(path);
 			if (!isFile)
 			{
-				var isDir = openFlAssets.filter(folder -> folder.startsWith(path)).length > 0;
+				var isDir = hasPrefix(path, false);
 				return isDir;
 			}
 			return isFile;
@@ -225,7 +262,7 @@ class NativeFileSystem
 		#if OPENFL_LOOKUP
 		if (!result && !isModded)
 		{
-			result = openFlAssets.filter(folder -> folder.startsWith(directory) && folder != directory).length > 0;
+			result = hasPrefix(directory, true);
 		}
 		#end
 

@@ -3372,6 +3372,35 @@ private function showNoteMs(ms:Float):Void
 	msTween = FlxTween.tween(msText, {alpha: 0}, 0.2, {startDelay: 0.5});
 }
 
+// Los carteles de rating, combo y números se reutilizan: crear sprites nuevos en cada nota daba tirones
+var popupPool:Array<FlxSprite> = [];
+
+function getPopup():FlxSprite
+{
+	for (spr in popupPool)
+		if (!spr.exists)
+		{
+			spr.revive();
+			spr.setPosition();
+			spr.velocity.set();
+			spr.acceleration.set();
+			spr.scale.set(1, 1);
+			spr.alpha = 1;
+			spr.visible = true;
+			return spr;
+		}
+	var spr:FlxSprite = new FlxSprite();
+	popupPool.push(spr);
+	return spr;
+}
+
+function releasePopup(spr:FlxSprite):Void
+{
+	FlxTween.cancelTweensOf(spr);
+	comboGroup.remove(spr, true);
+	spr.kill();
+}
+
 private function popUpScore(note:Note = null):Void
 {
 	var noteDiff:Float = Math.abs(note.strumTime - Conductor.songPosition + ClientPrefs.data.ratingOffset);
@@ -3379,18 +3408,12 @@ private function popUpScore(note:Note = null):Void
 
 	if ((!ClientPrefs.data.comboStacking || ClientPrefs.data.centerRatings) && comboGroup.members.length > 0)
 	{
-		for (spr in comboGroup)
-		{
-			if (spr == null)
-				continue;
-
-			comboGroup.remove(spr);
-			spr.destroy();
-		}
+		for (spr in comboGroup.members.copy())
+			if (spr != null)
+				releasePopup(spr);
 	}
 
 	var placement:Float = FlxG.width * 0.35;
-	var rating:FlxSprite = new FlxSprite();
 	var score:Int = 350;
 
 	// tryna do MS based judgment due to popular demand
@@ -3437,6 +3460,7 @@ private function popUpScore(note:Note = null):Void
 	// Si los tres están ocultos (CustomRating), no crea sprites ni tweens en cada nota
 	if (ClientPrefs.data.popUpRating && (showRating || showCombo || showComboNum))
 	{
+		var rating:FlxSprite = getPopup();
 		rating.loadGraphic(Paths.image(uiPrefix + daRating.image + uiPostfix));
 		rating.screenCenter();
 		rating.x = placement - 40;
@@ -3449,7 +3473,7 @@ private function popUpScore(note:Note = null):Void
 		rating.y -= ClientPrefs.data.comboOffset[1];
 		rating.antialiasing = antialias;
 
-		var comboSpr:FlxSprite = new FlxSprite().loadGraphic(Paths.image(uiPrefix + 'combo' + uiPostfix));
+		var comboSpr:FlxSprite = getPopup().loadGraphic(Paths.image(uiPrefix + 'combo' + uiPostfix));
 		comboSpr.screenCenter();
 		comboSpr.x = placement;
 		comboSpr.acceleration.y = FlxG.random.int(200, 300) * playbackRate * playbackRate;
@@ -3503,7 +3527,7 @@ private function popUpScore(note:Note = null):Void
 		var separatedScore:String = Std.string(combo).lpad('0', 3);
 		for (i in 0...separatedScore.length)
 		{
-			var numScore:FlxSprite = new FlxSprite().loadGraphic(Paths.image(uiPrefix + 'num' + Std.parseInt(separatedScore.charAt(i)) + uiPostfix));
+			var numScore:FlxSprite = getPopup().loadGraphic(Paths.image(uiPrefix + 'num' + Std.parseInt(separatedScore.charAt(i)) + uiPostfix));
 			numScore.screenCenter();
 			numScore.x = numBaseX + (43 * daLoop) + ClientPrefs.data.comboOffset[2];
 			numScore.y += 80 - ClientPrefs.data.comboOffset[3];
@@ -3532,7 +3556,7 @@ private function popUpScore(note:Note = null):Void
 			FlxTween.tween(numScore, {alpha: 0}, 0.2 / playbackRate, {
 				onComplete: function(tween:FlxTween)
 				{
-					numScore.destroy();
+					releasePopup(numScore);
 				},
 				startDelay: Conductor.crochet * 0.002 / playbackRate
 			});
@@ -3543,14 +3567,14 @@ private function popUpScore(note:Note = null):Void
 		}
 		comboSpr.x = xThing + 50;
 		FlxTween.tween(rating, {alpha: 0}, 0.2 / playbackRate, {
+			onComplete: function(_) releasePopup(rating),
 			startDelay: Conductor.crochet * 0.001 / playbackRate
 		});
 
 		FlxTween.tween(comboSpr, {alpha: 0}, 0.2 / playbackRate, {
 			onComplete: function(tween:FlxTween)
 			{
-				comboSpr.destroy();
-				rating.destroy();
+				releasePopup(comboSpr);
 			},
 			startDelay: Conductor.crochet * 0.002 / playbackRate
 		});

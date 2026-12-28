@@ -39,6 +39,28 @@ class Logger{
         Log.trace = log;
     }
     
+    static var lastFlush:Float = 0;
+    static var pending:Bool = false;
+
+    // Forzar la escritura en cada mensaje da tirones: ya en el juego, como mucho una vez por segundo
+    private static function write(str:String):Void {
+        file.writeString(str+"\n");
+        pending = true;
+        if(!enforceLogSettings || str.indexOf("ERROR") >= 0) flushNow();
+        else flushPending();
+    }
+
+    public static function flushPending():Void {
+        if(pending && haxe.Timer.stamp() - lastFlush >= 1) flushNow();
+    }
+
+    private static function flushNow():Void {
+        if(file == null) return;
+        file.flush();
+        pending = false;
+        lastFlush = haxe.Timer.stamp();
+    }
+
     private static function log(v:Dynamic, ?infos:PosInfos):Void {
         var str = Log.formatOutput(v,infos);
         recent.push(str);
@@ -50,8 +72,7 @@ class Logger{
             if(VsliceOptions.LOGGING == "None") return;
             if(VsliceOptions.LOGGING == "Console") Sys.println(str);
             if(VsliceOptions.LOGGING == "File" && file != null) {
-                file.writeString(str+"\n");
-                file.flush();
+                write(str);
             }
         }
         else{
@@ -59,8 +80,7 @@ class Logger{
             Sys.println(str);
             #else
             if( file != null) {
-                file.writeString(str+"\n");
-                file.flush();
+                write(str);
             }
             #end
         }

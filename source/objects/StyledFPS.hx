@@ -29,6 +29,10 @@ class StyledFPS extends TextField
 
 	private override function __enterFrame(deltaTime:Int):Void
 	{
+		#if sys
+		mikolka.vslice.components.crash.Logger.flushPending();
+		#end
+
 		// Posición y tamaño elegidos por el jugador (para los dos contadores)
 		var data = ClientPrefs.data;
 		x = data.fpsX + 20;

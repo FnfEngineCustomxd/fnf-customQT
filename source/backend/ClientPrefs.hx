@@ -152,6 +152,7 @@ import states.InitState;
 	public var scriptHelper:Bool = false; // avisa de scripts lentos y precompila shaders
 	public var extremeOptimization:Bool = false; // sin splashes, barra de vida ni ratings
 	public var extremeBackup:Array<Bool> = []; // ajustes previos a la optimización extrema
+	public var freeplayPreview:Bool = true; // previa de audio al moverse por el Freeplay P-Slice
 	public var performanceMode:Bool = false; // apaga efectos sin cambiar los demás ajustes
 	public var kbDodgeTiming:String = 'Normal'; // Easy, Normal, Hard
 	public var kbShaderV1:Bool = true;

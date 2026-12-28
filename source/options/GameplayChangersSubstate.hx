@@ -386,6 +386,8 @@ class GameplayChangersSubstate extends MusicBeatSubstate
 		holdTime = 0;
 	}
 
+	var shownSelected:Int = -1;
+
 	function changeSelection(delta:Float, usePrecision:Bool = false)
 	{
 		if (usePrecision)
@@ -403,8 +405,15 @@ class GameplayChangersSubstate extends MusicBeatSubstate
 			curSelected = Math.round(curSelectedPartial);
 		}
 		for (num => item in grpOptions.members)
-		{
 			item.targetY = num - curSelectedPartial;
+
+		// Al deslizar, los brillos solo cambian cuando cambia la opción marcada
+		if (!usePrecision && curSelected == shownSelected)
+			return;
+		shownSelected = curSelected;
+
+		for (num => item in grpOptions.members)
+		{
 			item.alpha = 0.6;
 			if (num == curSelected)
 				item.alpha = 1;

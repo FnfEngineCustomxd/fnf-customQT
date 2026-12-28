@@ -410,7 +410,7 @@ class Note extends FlxSprite
 		} else {
 			frames = (prevNote?._loadedSkin == skin && prevNote?.frames != null)
 				? prevNote.frames
-				: Paths.getSparrowAtlas(skin);
+				: (inEditor ? getEditorFrames(skin) : Paths.getSparrowAtlas(skin));
 			_loadedSkin = skin;
 			loadNoteAnims();
 			if(!isSustainNote)
@@ -428,6 +428,23 @@ class Note extends FlxSprite
 		if(animName != null)
 			animation.play(animName, true);
 	}
+
+	// El editor crea miles de notas: la skin se busca y se lee del disco una sola vez
+	static var editorFrames:Map<String, flixel.graphics.frames.FlxAtlasFrames> = [];
+
+	static function getEditorFrames(skin:String):flixel.graphics.frames.FlxAtlasFrames
+	{
+		var cached = editorFrames.get(skin);
+		if(cached == null || cached.parent == null || cached.parent.bitmap == null)
+		{
+			cached = Paths.getSparrowAtlas(skin);
+			editorFrames.set(skin, cached);
+		}
+		return cached;
+	}
+
+	public static function clearEditorFrames()
+		editorFrames.clear();
 
 	public static function getNoteSkinPostfix()
 	{

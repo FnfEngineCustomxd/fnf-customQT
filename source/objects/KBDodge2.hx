@@ -276,6 +276,8 @@ class KBDodge2 extends FlxBasic
 		bar = new KBHealthBar(game);
 		input = new KBTouchDodge(game);
 		fx = new KBEffects(game);
+		fx.warmUp([alert, alert5, alert6]);
+
 		game.add(this);
 		game.add(alert);
 		game.add(alert5);
