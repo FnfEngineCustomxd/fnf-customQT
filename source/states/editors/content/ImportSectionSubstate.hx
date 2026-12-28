@@ -23,7 +23,7 @@ class ImportSectionSubstate extends MusicBeatSubstate
 	var preview:FlxText;
 	var useNotes:PsychUICheckBox;
 	var useEvents:PsychUICheckBox;
-	var replace:PsychUICheckBox;
+	var replaceCheck:PsychUICheckBox;
 	var fileDialog:FileDialogHandler = new FileDialogHandler();
 	var picking:Bool = false;
 	var forEvents:Bool = false;
@@ -65,9 +65,9 @@ class ImportSectionSubstate extends MusicBeatSubstate
 		label(x, y + 256, '3. Importar');
 		useNotes = new PsychUICheckBox(x, y + 282, 'Notas', 60, refresh);
 		useEvents = new PsychUICheckBox(x + 110, y + 282, 'Eventos', 60, refresh);
-		replace = new PsychUICheckBox(x + 230, y + 282, 'Reemplazar lo que haya ahí', 200);
+		replaceCheck = new PsychUICheckBox(x + 230, y + 282, 'Reemplazar lo que haya ahí', 200);
 		useNotes.checked = useEvents.checked = true;
-		for (box in [useNotes, useEvents, replace]) add(box);
+		for (box in [useNotes, useEvents, replaceCheck]) add(box);
 		preview = label(x, y + 312, '', 12);
 
 		button(x + 60, y + 364, 'IMPORTAR', confirm, 180);
@@ -235,7 +235,7 @@ class ImportSectionSubstate extends MusicBeatSubstate
 			preview.text = 'No hay nada que copiar en ese rango.';
 			return;
 		}
-		onImport(clip, replace.checked);
+		onImport(clip, replaceCheck.checked);
 		close();
 	}
 
