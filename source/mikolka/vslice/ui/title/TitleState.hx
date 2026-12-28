@@ -55,6 +55,7 @@ class TitleState extends MusicBeatState
 
 	override public function create():Void
 	{
+		trace('Arranque: creando el titulo');
 		CacheSystem.clearStoredMemory();
 		super.create();
 		CacheSystem.clearUnusedMemory();

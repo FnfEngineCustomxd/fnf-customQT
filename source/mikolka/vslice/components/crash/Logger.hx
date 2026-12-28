@@ -11,6 +11,8 @@ import haxe.Log;
 class Logger{
     private static var file:FileOutput;
     public static var enforceLogSettings:Bool = false;
+    /** Últimas líneas del log, para mostrarlas si el arranque se atasca. */
+    public static var recent:Array<String> = [];
     public static function startLogging() {
         #if LEGACY_PSYCH
         file = File.write("latest.log");
@@ -39,6 +41,8 @@ class Logger{
     
     private static function log(v:Dynamic, ?infos:PosInfos):Void {
         var str = Log.formatOutput(v,infos);
+        recent.push(str);
+        if(recent.length > 18) recent.shift();
         #if FIREBASE_CRASH_HANDLER
         Crashlytics.log(str);
         #end

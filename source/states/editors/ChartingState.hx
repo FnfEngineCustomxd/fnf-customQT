@@ -24,6 +24,7 @@ import haxe.io.Bytes;
 import states.editors.content.MetaNote;
 import states.editors.content.VSlice;
 import states.editors.content.Prompt;
+import states.editors.content.ImportSectionSubstate;
 import states.editors.content.*;
 
 import backend.Song;
@@ -3790,6 +3791,84 @@ class ChartingState extends MusicBeatState implements PsychUIEventHandler.PsychU
 	var changeBpmStepper:PsychUINumericStepper;
 	var beatsPerSecStepper:PsychUINumericStepper;
 
+	function openImportMenu()
+	{
+		setSongPlaying(false);
+		openSubState(new ImportSectionSubstate(curSec, importClip));
+	}
+
+	// Pega un recorte medido en beats a partir de la seccion actual y devuelve el resumen
+	function importClip(clip:ImportClip, replace:Bool):Void
+	{
+		var sections = PlayState.SONG.notes;
+		var starts:Array<Float> = [];
+		var total:Float = 0;
+		for (section in sections)
+		{
+			starts.push(total);
+			total += Math.round(section.sectionBeats * 4) / 4;
+		}
+		function sectionAt(beat:Float):Int
+		{
+			var i:Int = starts.length - 1;
+			while (i > 0 && starts[i] > beat + 0.001) i--;
+			return i;
+		}
+		function timeAt(beat:Float):Float
+		{
+			var i:Int = sectionAt(beat);
+			return cachedSectionTimes[i] + (beat - starts[i]) * cachedSectionCrochets[i];
+		}
+
+		var base:Float = starts[curSec];
+		var from:Float = timeAt(base) - 1;
+		var to:Float = timeAt(base + clip.length) - 1;
+		resetSelectedNotes();
+		if (replace)
+		{
+			var oldNotes = clip.useNotes ? notes.filter(n -> n != null && n.strumTime >= from && n.strumTime < to) : [];
+			var oldEvents = clip.useEvents ? events.filter(e -> e != null && e.strumTime >= from && e.strumTime < to) : [];
+			for (n in oldNotes) notes.remove(n);
+			for (e in oldEvents) events.remove(e);
+			if (oldNotes.length + oldEvents.length > 0)
+				addUndoAction(DELETE_NOTE, {notes: oldNotes, events: oldEvents});
+		}
+
+		var newNotes:Array<MetaNote> = [];
+		var newEvents:Array<EventMetaNote> = [];
+		var skipped:Int = 0;
+		for (item in clip.notes)
+		{
+			var beat:Float = base + item.beat;
+			if (beat >= total) { skipped++; continue; }
+			var data:Array<Dynamic> = item.data.copy();
+			data[0] = timeAt(beat);
+			if (item.length > 0) data[2] = timeAt(beat + item.length) - data[0];
+			var note = createNote(data, sectionAt(beat));
+			notes.push(note);
+			newNotes.push(note);
+		}
+		for (item in clip.events)
+		{
+			var beat:Float = base + item.beat;
+			if (beat >= total) { skipped++; continue; }
+			var data:Array<Dynamic> = makeNoteDataCopy(item.data, true);
+			data[0] = timeAt(beat);
+			var event = createEvent(data);
+			events.push(event);
+			newEvents.push(event);
+		}
+		notes.sort(PlayState.sortByTime);
+		events.sort(PlayState.sortByTime);
+		if (newNotes.length + newEvents.length > 0)
+			addUndoAction(ADD_NOTE, {notes: newNotes, events: newEvents});
+		softReloadNotes();
+
+		var message:String = 'Importado: ${newNotes.length} notas y ${newEvents.length} eventos';
+		if (skipped > 0) message += ' ($skipped no caben: la cancion es mas corta)';
+		showOutput(message, skipped > 0);
+	}
+
 	function addSectionTab()
 	{
 		var affectNotes:PsychUICheckBox = null;
@@ -3808,7 +3887,7 @@ class ChartingState extends MusicBeatState implements PsychUIEventHandler.PsychU
 			}
 
 			var nextSectionTime:Null<Float> = cachedSectionTimes[curSec - secOff + 1];
-			if(nextSectionTime == null) Math.POSITIVE_INFINITY;
+			if(nextSectionTime == null) nextSectionTime = Math.POSITIVE_INFINITY;
 
 			var notesCopyNum:Int = 0;
 			if(affectNotes.checked)
@@ -3951,6 +4030,8 @@ class ChartingState extends MusicBeatState implements PsychUIEventHandler.PsychU
 		affectEvents = new PsychUICheckBox(objX + 100, objY, 'Events', 60);
 
 		objY += 32;
+		var importButton:PsychUIButton = new PsychUIButton(objX + 200, objY - 2, 'Importar...', openImportMenu);
+		tab_group.add(importButton);
 		var copyLastSecButton:PsychUIButton = new PsychUIButton(objX, objY, 'Copy Last Section', function()
 		{
 			var lastCopiedNotes = copiedNotes;
@@ -4428,6 +4509,16 @@ class ChartingState extends MusicBeatState implements PsychUIEventHandler.PsychU
 		var btnX = tab.x - upperBox.x;
 		var btnY = 1;
 		var btnWid = Std.int(tab.width);
+
+		var importFile:PsychUIButton = new PsychUIButton(btnX, btnY, '  Importar seccion...', function()
+		{
+			upperBox.isMinimized = true;
+			upperBox.bg.visible = false;
+			openImportMenu();
+		}, btnWid);
+		importFile.text.alignment = LEFT;
+		tab_group.add(importFile);
+		btnY += 21;
 
 		#if !mobile
 		var btn:PsychUIButton = new PsychUIButton(btnX, btnY, '  New', function()

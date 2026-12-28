@@ -771,7 +771,6 @@ class PlayState extends MusicBeatState
 		}
 
 		backend.ScriptOptimizer.reset();
-		backend.Wallpaper404.prepare(curStage);
 		objects.FakeWindow.prepare(curStage);
 		callOnScripts('onCreatePost');
 
@@ -2573,8 +2572,7 @@ public function checkEventNote()
 
 public function triggerEvent(eventName:String, value1:String, value2:String, strumTime:Float)
 {
-		// Error 404: también en el fondo de pantalla (si el jugador lo permitió)
-		backend.Wallpaper404.onEvent(eventName, value1);
+		// Error 404: efecto de ventana
 		objects.FakeWindow.onEvent(eventName, value1);
 
 	var flValue1:Null<Float> = Std.parseFloat(value1);
@@ -4197,7 +4195,6 @@ public function spawnNoteSplash(note:Note, strum:StrumNote)
 
 override function destroy()
 {
-		backend.Wallpaper404.restore();
 		objects.FakeWindow.close();
 	if (psychlua.CustomSubstate.instance != null)
 	{

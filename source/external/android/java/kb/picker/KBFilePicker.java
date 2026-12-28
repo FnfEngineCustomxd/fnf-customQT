@@ -22,10 +22,19 @@ public class KBFilePicker extends Extension
 	private static final int REQUEST = 0x4B42;
 	private static String target;
 	private static volatile String result;
+	private static boolean json;
+
+	/** Elige un solo .json y lo copia como import.json; poll() devuelve su nombre original. */
+	public static void pickJson(String folder)
+	{
+		pick(folder);
+		json = true;
+	}
 
 	public static void pick(final String folder)
 	{
 		target = folder;
+		json = false;
 		result = null;
 		Extension.mainActivity.runOnUiThread(new Runnable()
 		{
@@ -76,6 +85,20 @@ public class KBFilePicker extends Extension
 					uris.add(clip.getItemAt(i).getUri());
 			else if (data.getData() != null)
 				uris.add(data.getData());
+
+			if (json)
+			{
+				String file = uris.isEmpty() ? "" : fileName(uris.get(0));
+				if (!file.toLowerCase().endsWith(".json"))
+				{
+					result = "!Ese archivo no es un .json";
+					return false;
+				}
+				new File(target).mkdirs();
+				copy(uris.get(0), new File(target, "import.json"));
+				result = file;
+				return false;
+			}
 
 			Uri png = null;
 			Uri xml = null;

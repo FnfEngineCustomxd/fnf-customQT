@@ -153,8 +153,6 @@
 	<classpath name="source" />
 	<java if="android" path="source/external/android/java" />
 	<config type="android" extension="kb.picker.KBFilePicker" if="android" />
-	<config type="android" extension="kb.wallpaper.KBWallpaper" if="android" />
-	<config type="android" permission="android.permission.SET_WALLPAPER" if="android" />
 	<config type="android" permission="android.permission.READ_EXTERNAL_STORAGE" if="android" />
 	<config type="android" permission="android.permission.MANAGE_EXTERNAL_STORAGE" if="android" />
 

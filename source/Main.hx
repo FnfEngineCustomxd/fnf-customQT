@@ -307,6 +307,7 @@ class Main extends Sprite
 		Lib.current.stage.scaleMode = StageScaleMode.NO_SCALE;
 
 		addChild(new objects.StyledFPS());
+		addChild(new objects.BootWatch());
 		if (debugDisplay != null)
 		{
 			debugDisplay.visible = ClientPrefs.data.showFPSOpacity != 0;

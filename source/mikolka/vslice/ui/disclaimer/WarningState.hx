@@ -24,6 +24,7 @@ class WarningState extends MusicBeatState
 	}
 	override function create()
 	{
+		trace('Arranque: pantalla de aviso');
 		controls.isInSubstate = false; // qhar I hate it
 		super.create();
 

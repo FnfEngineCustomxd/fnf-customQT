@@ -35,6 +35,7 @@ class CrashHandler
 	private static function onUncaughtError(e:UncaughtErrorEvent):Void
 	{
 		var errorStack = CallStack.exceptionStack(true);
+		trace('ERROR: ${e.error}\n' + CallStack.toString(errorStack));
 		#if FIREBASE_CRASH_HANDLER
 		CrashServer.onCrash();
         Crashlytics.sendCrashData(e.error,errorStack);
