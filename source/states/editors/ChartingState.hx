@@ -102,6 +102,29 @@ class ChartingState extends MusicBeatState implements PsychUIEventHandler.PsychU
 	public static var GRID_SIZE = #if mobile 56 #else 40 #end; // celdas más grandes en el teléfono
 	final BACKUP_EXT = 'bkp';
 
+	public static function getActiveKeyCount():Int
+	{
+		if(PlayState.SONG != null) return Song.getKeyCount(PlayState.SONG);
+		return GRID_COLUMNS_PER_PLAYER < Song.MIN_KEY_COUNT ? Song.MIN_KEY_COUNT : GRID_COLUMNS_PER_PLAYER;
+	}
+
+	function syncGridMetrics():Void
+	{
+		var keyCount:Int = getActiveKeyCount();
+		GRID_COLUMNS_PER_PLAYER = keyCount;
+		// Keep the whole grid on screen for high key counts (9K+), shrinking cells only when needed.
+		var baseSize:Int = oldUI ? 40 : #if mobile 56 #else 40 #end;
+		var columns:Int = (keyCount * GRID_PLAYERS) + (SHOW_EVENT_COLUMN ? 1 : 0);
+		var maxWidth:Float = FlxG.width - 20;
+		if(columns > 0 && maxWidth > 0)
+		{
+			var fitSize:Int = Std.int(maxWidth / columns);
+			if(fitSize < baseSize) baseSize = fitSize;
+		}
+		if(baseSize < 16) baseSize = 16;
+		GRID_SIZE = baseSize;
+	}
+
 	public var quantizations:Array<Int> = [
 		4,
 		8,
@@ -177,6 +200,8 @@ class ChartingState extends MusicBeatState implements PsychUIEventHandler.PsychU
 	var mustHitIndicator:FlxSprite;
 	var eventIcon:FlxSprite;
 	var icons:Array<HealthIcon> = [];
+	var playerIcons:Array<String> = ['face'];
+	var opponentIcons:Array<String> = ['face'];
 
 	var events:Array<EventMetaNote> = [];
 	var notes:Array<MetaNote> = [];
@@ -233,6 +258,10 @@ class ChartingState extends MusicBeatState implements PsychUIEventHandler.PsychU
 	{
 		oldUI = ClientPrefs.data.oldChartEditor;
 		GRID_SIZE = oldUI ? 40 : #if mobile 56 #else 40 #end;
+		if(PlayState.SONG == null) // At least try to avoid crashes, and ensure a valid initial key count before building the grid
+			openNewChart();
+		Song.ensureMultiData(PlayState.SONG);
+		syncGridMetrics();
 		if(oldUI)
 		{
 			zoomList.remove(0.75);
@@ -323,74 +352,7 @@ class ChartingState extends MusicBeatState implements PsychUIEventHandler.PsychU
 		timeLine.scrollFactor.set();
 		add(timeLine);
 		
-		var startX:Float = gridBg.x;
-		var startY:Float = FlxG.height/2;
-		vortexIndicator.visible = strumLineNotes.visible = strumLineNotes.active = vortexEnabled;
-		if(SHOW_EVENT_COLUMN) startX += GRID_SIZE;
-
-		for (i in 0...Std.int(GRID_PLAYERS * GRID_COLUMNS_PER_PLAYER))
-		{
-			var note:StrumNote = new StrumNote(startX + (GRID_SIZE * i), startY, i % GRID_COLUMNS_PER_PLAYER, 0);
-			note.scrollFactor.set();
-			note.playAnim('static');
-			note.alpha = 0.4;
-			note.updateHitbox();
-			if(note.width > note.height)
-				note.setGraphicSize(GRID_SIZE);
-			else
-				note.setGraphicSize(0, GRID_SIZE);
-	
-			note.updateHitbox();
-			note.x += GRID_SIZE/2 - note.width/2;
-			note.y += GRID_SIZE/2 - note.height/2;
-			strumLineNotes.add(note);
-		}
-
-		var columns:Int = 0;
-		var iconX:Float = gridBg.x;
-		var iconY:Float = 50;
-		if(SHOW_EVENT_COLUMN)
-		{
-			eventIcon = new FlxSprite(0, iconY).loadGraphic(Paths.image('editors/eventIcon'));
-			eventIcon.antialiasing = ClientPrefs.data.antialiasing;
-			eventIcon.alpha = 0.6;
-			eventIcon.setGraphicSize(30, 30);
-			eventIcon.updateHitbox();
-			eventIcon.scrollFactor.set();
-			add(eventIcon);
-			eventIcon.x = iconX + (GRID_SIZE * 0.5) - eventIcon.width/2;
-			iconX += GRID_SIZE;
-
-			columns++;
-		}
-
-		mustHitIndicator = FlxSpriteUtil.drawTriangle(new FlxSprite(0, iconY - 20).makeGraphic(16, 16, FlxColor.TRANSPARENT), 0, 0, 16);
-		mustHitIndicator.scrollFactor.set();
-		mustHitIndicator.flipY = true;
-		mustHitIndicator.offset.x += mustHitIndicator.width/2;
-		add(mustHitIndicator);
-
-		var gridStripes:Array<Int> = [];
-		for (i in 0...GRID_PLAYERS)
-		{
-			if(columns > 0) gridStripes.push(columns);
-			columns += GRID_COLUMNS_PER_PLAYER;
-
-			var icon:HealthIcon = new HealthIcon();
-			icon.autoAdjustOffset = false;
-			icon.y = iconY;
-			icon.alpha = 0.6;
-			icon.scrollFactor.set();
-			icon.scale.set(0.3, 0.3);
-			icon.updateHitbox();
-			icon.ID = i+1;
-			add(icon);
-			icons.push(icon);
-			
-			icon.x = iconX + GRID_SIZE * (GRID_COLUMNS_PER_PLAYER/2) - icon.width/2;
-			iconX += GRID_SIZE * GRID_COLUMNS_PER_PLAYER;
-		}
-		prevGridBg.stripes = nextGridBg.stripes = gridBg.stripes = gridStripes;
+		rebuildColumnHeader();
 		
 		selectionBox = new FlxSprite().makeGraphic(1, 1, FlxColor.CYAN);
 		selectionBox.alpha = 0.4;
@@ -412,7 +374,7 @@ class ChartingState extends MusicBeatState implements PsychUIEventHandler.PsychU
 		infoBox.getTab('Information').menu.add(infoText);
 		add(infoBox);
 
-		mainBox = new PsychUIBox(mainBoxPosition.x, mainBoxPosition.y, 300, 280, ['Charting', 'Data', 'Events', 'Note', 'Section', 'Song','Metadata']);
+		mainBox = new PsychUIBox(mainBoxPosition.x, mainBoxPosition.y, 300, 280, ['Charting', 'Data', 'Events', 'Note', 'Section', 'Song', 'Multi', 'Metadata']);
 		mainBox.selectedName = 'Song';
 		mainBox.scrollFactor.set();
 		mainBox.cameras = [camUI];
@@ -449,12 +411,8 @@ class ChartingState extends MusicBeatState implements PsychUIEventHandler.PsychU
 		outputTxt.alpha = 0;
 		add(outputTxt);
 
-		if(PlayState.SONG == null) //Atleast try to avoid crashes
-		{
-			openNewChart();
-		}
-
 		updateJsonData();
+		updateHeads(true);
 		
 		// TABS
 		////// for main box
@@ -464,6 +422,7 @@ class ChartingState extends MusicBeatState implements PsychUIEventHandler.PsychU
 		addNoteTab();
 		addSectionTab();
 		addSongTab();
+		addMultiTab();
 		addMetadataTab();
 		
 		////// for upper box
@@ -586,6 +545,216 @@ class ChartingState extends MusicBeatState implements PsychUIEventHandler.PsychU
 		super.create();
 	}
 
+	// Rebuilds the strumline arrows and character icons for the current key count.
+	function rebuildColumnHeader():Void
+	{
+		if(strumLineNotes != null)
+		{
+			for (m in strumLineNotes.members.copy())
+			{
+				if(m == null) continue;
+				strumLineNotes.remove(m);
+				m.destroy();
+			}
+		}
+		var keyCount:Int = GRID_COLUMNS_PER_PLAYER;
+		var startX:Float = gridBg.x;
+		var startY:Float = FlxG.height/2;
+		if(vortexIndicator != null) vortexIndicator.visible = vortexEnabled;
+		if(strumLineNotes != null) strumLineNotes.visible = strumLineNotes.active = vortexEnabled;
+		if(SHOW_EVENT_COLUMN) startX += GRID_SIZE;
+
+		for (i in 0...Std.int(GRID_PLAYERS * keyCount))
+		{
+			var note:StrumNote = new StrumNote(startX + (GRID_SIZE * i), startY, i % keyCount, 0);
+			note.scrollFactor.set();
+			note.playAnim('static');
+			note.alpha = 0.4;
+			note.updateHitbox();
+			if(note.width > note.height)
+				note.setGraphicSize(GRID_SIZE);
+			else
+				note.setGraphicSize(0, GRID_SIZE);
+
+			note.updateHitbox();
+			note.x += GRID_SIZE/2 - note.width/2;
+			note.y += GRID_SIZE/2 - note.height/2;
+			strumLineNotes.add(note);
+		}
+
+		var columns:Int = 0;
+		var iconX:Float = gridBg.x;
+		var iconY:Float = 50;
+		if(SHOW_EVENT_COLUMN)
+		{
+			if(eventIcon == null)
+			{
+				eventIcon = new FlxSprite(0, iconY).loadGraphic(Paths.image('editors/eventIcon'));
+				eventIcon.antialiasing = ClientPrefs.data.antialiasing;
+				eventIcon.alpha = 0.6;
+				eventIcon.setGraphicSize(30, 30);
+				eventIcon.updateHitbox();
+				eventIcon.scrollFactor.set();
+				add(eventIcon);
+			}
+			eventIcon.x = iconX + (GRID_SIZE * 0.5) - eventIcon.width/2;
+			eventIcon.y = iconY;
+			iconX += GRID_SIZE;
+
+			columns++;
+		}
+
+		if(mustHitIndicator == null)
+		{
+			mustHitIndicator = FlxSpriteUtil.drawTriangle(new FlxSprite(0, iconY - 20).makeGraphic(16, 16, FlxColor.TRANSPARENT), 0, 0, 16);
+			mustHitIndicator.scrollFactor.set();
+			mustHitIndicator.flipY = true;
+			mustHitIndicator.offset.x += mustHitIndicator.width/2;
+			add(mustHitIndicator);
+		}
+
+		var gridStripes:Array<Int> = [];
+		for (i in 0...GRID_PLAYERS)
+		{
+			if(columns > 0) gridStripes.push(columns);
+			columns += keyCount;
+
+			// Icons are created once and kept in place so they stay below the UI boxes.
+			var icon:HealthIcon = (i < icons.length) ? icons[i] : null;
+			if(icon == null)
+			{
+				icon = new HealthIcon();
+				icon.autoAdjustOffset = false;
+				icon.alpha = 0.6;
+				icon.scrollFactor.set();
+				icon.scale.set(0.3, 0.3);
+				icon.updateHitbox();
+				add(icon);
+				if(i < icons.length) icons[i] = icon;
+				else icons.push(icon);
+			}
+			icon.ID = i+1;
+			icon.y = iconY;
+			icon.x = iconX + GRID_SIZE * (keyCount/2) - icon.width/2;
+			iconX += GRID_SIZE * keyCount;
+		}
+		prevGridBg.stripes = nextGridBg.stripes = gridBg.stripes = gridStripes;
+		updateHeads(true);
+	}
+
+	// Rebuilds the whole chart grid after the chart's key count changes.
+	function rebuildGridLayout():Void
+	{
+		if(gridBg == null) return;
+		createGrids(false);
+
+		if(waveformSprite != null)
+			waveformSprite.x = gridBg.x + (SHOW_EVENT_COLUMN ? GRID_SIZE : 0);
+		if(eventLockOverlay != null)
+		{
+			eventLockOverlay.x = gridBg.x;
+			eventLockOverlay.scale.x = GRID_SIZE;
+			eventLockOverlay.updateHitbox();
+		}
+		if(timeLine != null)
+		{
+			timeLine.x = gridBg.x;
+			timeLine.setGraphicSize(Std.int(gridBg.width), 4);
+			timeLine.updateHitbox();
+		}
+		if(dummyArrow != null)
+		{
+			dummyArrow.setGraphicSize(GRID_SIZE, GRID_SIZE);
+			dummyArrow.updateHitbox();
+		}
+		if(vortexIndicator != null)
+		{
+			vortexIndicator.setGraphicSize(GRID_SIZE);
+			vortexIndicator.updateHitbox();
+			vortexIndicator.x = gridBg.x - GRID_SIZE;
+		}
+
+		rebuildColumnHeader();
+
+		if(cachedSectionTimes != null && cachedSectionTimes.length > 0)
+		{
+			var noteSec:Int = 0;
+			for (note in notes)
+			{
+				if(note == null) continue;
+				positionNoteXByData(note);
+				while(noteSec + 1 < cachedSectionCrochets.length && cachedSectionTimes[noteSec + 1] <= note.strumTime)
+					noteSec++;
+				if(noteSec < cachedSectionCrochets.length)
+				{
+					positionNoteYOnTime(note, noteSec);
+					if(note.hasSustain) note.updateSustainToStepCrochet(cachedSectionCrochets[noteSec] / 4);
+				}
+			}
+			for (ev in events)
+			{
+				if(ev == null) continue;
+				ev.x = gridBg.x;
+				ev.updateEventText();
+				if(cachedSectionCrochets.length > 0)
+					positionNoteYOnTime(ev, sectionOfTime(ev.strumTime));
+				if(ev.eventText != null) ev.eventText.x = ev.x - ev.eventText.fieldWidth - 10;
+			}
+		}
+		else
+		{
+			for (note in notes)
+				if(note != null) positionNoteXByData(note);
+			for (ev in events)
+			{
+				if(ev == null) continue;
+				ev.x = gridBg.x;
+				if(ev.eventText != null) ev.eventText.x = ev.x - ev.eventText.fieldWidth - 10;
+			}
+		}
+
+		#if TOUCH_CONTROLS_ALLOWED
+		if(recLine != null && recLine.exists)
+		{
+			recLine.x = gridBg.x;
+			recLine.setGraphicSize(Std.int(gridBg.width), 4);
+			recLine.updateHitbox();
+		}
+		#end
+	}
+
+	// Applies a new key count (4..18) and remaps notes to the new columns.
+	function setChartKeyCount(newCount:Int):Void
+	{
+		if(PlayState.SONG == null) return;
+		newCount = Std.int(FlxMath.bound(newCount, Song.MIN_KEY_COUNT, Song.MAX_KEY_COUNT));
+		var oldCount:Int = Song.getKeyCount(PlayState.SONG);
+		if(newCount == oldCount) return;
+
+		PlayState.SONG.keyCount = newCount;
+		Song.ensureMultiData(PlayState.SONG);
+		syncGridMetrics();
+
+		for (note in notes)
+		{
+			if(note == null) continue;
+			var raw:Int = Std.int(note.songData[1]);
+			var side:Int = (raw >= oldCount) ? 1 : 0;
+			var lane:Int = raw - (side * oldCount);
+			if(lane < 0) lane = 0;
+			if(lane >= newCount) lane = newCount - 1;
+			note.changeNoteData(side * newCount + lane);
+		}
+
+		if(gridBg != null)
+		{
+			rebuildGridLayout();
+			loadSection();
+			updateHeads(true);
+		}
+		forceDataUpdate = true;
+	}
+
 	var gridColors:Array<FlxColor>;
 	var gridColorsOther:Array<FlxColor>;
 	function changeTheme(changeTo:ChartingTheme, ?doSave:Bool = true)
@@ -657,7 +826,11 @@ class ChartingState extends MusicBeatState implements PsychUIEventHandler.PsychU
 			player2: 'dad',
 			gfVersion: 'gf',
 			stage: 'stage',
-			format: 'psych_v1'
+			format: 'psych_v1',
+
+			keyCount: 4,
+			players: ['bf'],
+			opponents: ['dad']
 		};
 		Song.chartPath = null;
 		loadChart(song);
@@ -665,8 +838,22 @@ class ChartingState extends MusicBeatState implements PsychUIEventHandler.PsychU
 
 	function prepareReload()
 	{
-		updateJsonData();
-		loadMusic();
+		if(PlayState.SONG != null)
+		{
+			Song.ensureMultiData(PlayState.SONG);
+			var newCount:Int = Song.getKeyCount(PlayState.SONG);
+			var expectedColumns:Int = (newCount * GRID_PLAYERS) + (SHOW_EVENT_COLUMN ? 1 : 0);
+			var needGridRebuild:Bool = gridBg != null && gridBg.columns != expectedColumns;
+			syncGridMetrics();
+			updateJsonData();
+			loadMusic();
+			if(needGridRebuild) rebuildGridLayout();
+		}
+		else
+		{
+			updateJsonData();
+			loadMusic();
+		}
 		reloadNotes();
 		onChartLoaded();
 		updateHeads(true);
@@ -697,6 +884,12 @@ class ChartingState extends MusicBeatState implements PsychUIEventHandler.PsychU
 		girlfriendDropDown.selectedLabel = PlayState.SONG.gfVersion;
 		stageDropDown.selectedLabel = PlayState.SONG.stage;
 		StageData.loadDirectory(PlayState.SONG);
+
+		// MULTI TAB
+		if(keyCountStepper != null) keyCountStepper.value = Song.getKeyCount(PlayState.SONG);
+		if(playersListInput != null) playersListInput.text = Song.getPlayers(PlayState.SONG).join(', ');
+		if(opponentsListInput != null) opponentsListInput.text = Song.getOpponents(PlayState.SONG).join(', ');
+		updateSectionCharLimits();
 
 		// DATA TAB
 		gameOverCharDropDown.selectedLabel = PlayState.SONG.gameOverChar;
@@ -935,6 +1128,8 @@ class ChartingState extends MusicBeatState implements PsychUIEventHandler.PsychU
 					for (num => press in _keysPressedBuffer)
 					{
 						if(!press) continue;
+						var column:Int = vortexKeyToColumn(num);
+						if(column < 0) continue;
 
 						// Try to find a note to delete first
 						var didDelete:Bool = false;
@@ -942,7 +1137,7 @@ class ChartingState extends MusicBeatState implements PsychUIEventHandler.PsychU
 						{
 							if(note == null || note.isEvent) continue;
 
-							if(note.songData[1] == num && Math.abs(strumTime - note.strumTime) < 1)
+							if(Std.int(note.songData[1]) == column && Math.abs(strumTime - note.strumTime) < 1)
 							{
 								deletedNotes.push(note);
 								didDelete = true;
@@ -954,7 +1149,7 @@ class ChartingState extends MusicBeatState implements PsychUIEventHandler.PsychU
 
 						// If no notes were found, add a new in its place
 						var didAdd:Bool = false;
-						var noteSetupData:Array<Dynamic> = [strumTime, num, 0];
+						var noteSetupData:Array<Dynamic> = [strumTime, column, 0];
 						if(typeSelected != null) noteSetupData.push(typeSelected);
 	
 						var noteAdded:MetaNote = createNote(noteSetupData);
@@ -2905,7 +3100,7 @@ class ChartingState extends MusicBeatState implements PsychUIEventHandler.PsychU
 		else selectedEventText.visible = false;
 	}
 
-	function createGrids()
+	function createGrids(?refreshSection:Bool = true)
 	{
 		var destroyed:Bool = false;
 		var stripes:Array<Int> = null;
@@ -2935,7 +3130,7 @@ class ChartingState extends MusicBeatState implements PsychUIEventHandler.PsychU
 			insert(getFirstNull(), prevGridBg);
 			insert(getFirstNull(), nextGridBg);
 			insert(getFirstNull(), gridBg);
-			loadSection();
+			if(refreshSection) loadSection();
 		}
 		else
 		{
@@ -2951,6 +3146,7 @@ class ChartingState extends MusicBeatState implements PsychUIEventHandler.PsychU
 	var cachedSectionBPMs:Array<Float>;
 	function loadChart(song:SwagSong)
 	{
+		Song.ensureMultiData(song);
 		PlayState.SONG = song;
 		StageData.loadDirectory(PlayState.SONG);
 		Conductor.bpm = PlayState.SONG.bpm;
@@ -3142,14 +3338,26 @@ class ChartingState extends MusicBeatState implements PsychUIEventHandler.PsychU
 		loadSection();
 	}
 
+	// Vortex editor keys 1-4 map to player lanes 0-3, keys 5-8 to opponent lanes 0-3.
+	function vortexKeyToColumn(keyIndex:Int):Int
+	{
+		if(keyIndex < 0) return -1;
+		var keyCount:Int = getActiveKeyCount();
+		if(keyIndex < 4) return keyIndex < keyCount ? keyIndex : -1;
+		var oppLane:Int = keyIndex - 4;
+		if(oppLane >= keyCount) return -1;
+		return keyCount + oppLane;
+	}
+
 	function createNote(note:Dynamic, ?secNum:Null<Int> = null)
 	{
 		if(secNum == null) secNum = curSec;
 		var section = PlayState.SONG.notes[secNum];
 
 		var daStrumTime:Float = note[0];
-		var daNoteData:Int = Std.int(note[1] % GRID_COLUMNS_PER_PLAYER);
-		var gottaHitNote:Bool = (note[1] < GRID_COLUMNS_PER_PLAYER);
+		var keyCount:Int = getActiveKeyCount();
+		var daNoteData:Int = Std.int(note[1] % keyCount);
+		var gottaHitNote:Bool = (note[1] < keyCount);
 
 		var swagNote:MetaNote = new MetaNote(daStrumTime, daNoteData, note);
 		swagNote.mustPress = gottaHitNote;
@@ -3367,6 +3575,7 @@ class ChartingState extends MusicBeatState implements PsychUIEventHandler.PsychU
 			if(selectedNotes.length > 1) susLengthStepper.min = -susLengthStepper.max;
 			else susLengthStepper.min = 0;
 		}
+		updateSectionCharLimits();
 		prevGridBg.vortexLineEnabled = gridBg.vortexLineEnabled = nextGridBg.vortexLineEnabled = vortexEnabled;
 		prevGridBg.vortexLineSpace = gridBg.vortexLineSpace = nextGridBg.vortexLineSpace = GRID_SIZE * 4 * curZoom;
 		updateWaveform();
@@ -3497,35 +3706,61 @@ class ChartingState extends MusicBeatState implements PsychUIEventHandler.PsychU
 	var characterData:Dynamic = {};
 	function updateJsonData():Void
 	{
-		for (i in 1...GRID_PLAYERS+1)
+		if(PlayState.SONG == null) return;
+		var players:Array<String> = Song.getPlayers(PlayState.SONG);
+		var opponents:Array<String> = Song.getOpponents(PlayState.SONG);
+		playerIcons = [];
+		opponentIcons = [];
+		var pIcon:String = 'face';
+		var pVoc:String = '';
+		var oIcon:String = 'face';
+		var oVoc:String = '';
+		for (i in 0...players.length)
 		{
-			//trace('adding iconP$i');
-			var data:CharacterFile = loadCharacterFile(Reflect.field(PlayState.SONG, 'player$i'));
-			Reflect.setField(characterData, 'iconP$i', data != null && data.healthicon != null ? data.healthicon : 'face');
-			Reflect.setField(characterData, 'vocalsP$i', data != null && data.vocals_file != null ? data.vocals_file : '');
+			var data:CharacterFile = loadCharacterFile(players[i]);
+			var icon:String = data != null && data.healthicon != null ? data.healthicon : 'face';
+			var voc:String = data != null && data.vocals_file != null ? data.vocals_file : '';
+			playerIcons.push(icon);
+			if(i == 0) { pIcon = icon; pVoc = voc; }
 		}
+		for (i in 0...opponents.length)
+		{
+			var data:CharacterFile = loadCharacterFile(opponents[i]);
+			var icon:String = data != null && data.healthicon != null ? data.healthicon : 'face';
+			var voc:String = data != null && data.vocals_file != null ? data.vocals_file : '';
+			opponentIcons.push(icon);
+			if(i == 0) { oIcon = icon; oVoc = voc; }
+		}
+		if(playerIcons.length < 1) playerIcons.push('face');
+		if(opponentIcons.length < 1) opponentIcons.push('face');
+		characterData = {};
+		Reflect.setField(characterData, 'iconP1', pIcon);
+		Reflect.setField(characterData, 'vocalsP1', pVoc);
+		Reflect.setField(characterData, 'iconP2', oIcon);
+		Reflect.setField(characterData, 'vocalsP2', oVoc);
 	}
 	
 	var _lastSec:Int = -1;
 	var _lastGfSection:Null<Bool> = null;
 	function updateHeads(ignoreCheck:Bool = false):Void
 	{
+		if(PlayState.SONG == null || PlayState.SONG.notes == null || PlayState.SONG.notes.length < 1) return;
+		if(curSec < 0 || curSec >= PlayState.SONG.notes.length) return;
 		var curSecData:SwagSection = PlayState.SONG.notes[curSec];
 		var isGfSection:Bool = (curSecData != null && curSecData.gfSection == true);
 		if(_lastGfSection == isGfSection && _lastSec == curSec && !ignoreCheck) return; //optimization
 
-		for (i in 0...GRID_PLAYERS)
-		{
-			var icon:HealthIcon = icons[i];
-			//trace('changing iconP${icon.ID}');
-			var iconName:String = Reflect.field(characterData, 'iconP${icon.ID}');
-			icon.changeIcon(iconName);
-		}
-
-		if(icons.length > 1)
+		if(icons.length >= 2)
 		{
 			var iconP1:HealthIcon = icons[0];
 			var iconP2:HealthIcon = icons[1];
+			var pIdx:Int = Song.getSectionPlayerIndex(curSecData, playerIcons.length);
+			var oIdx:Int = Song.getSectionOpponentIndex(curSecData, opponentIcons.length);
+			var iconName1:String = playerIcons.length > 0 ? playerIcons[pIdx] : 'face';
+			var iconName2:String = opponentIcons.length > 0 ? opponentIcons[oIdx] : 'face';
+			iconP1.changeIcon(iconName1);
+			iconP2.changeIcon(iconName2);
+
 			var mustHitSection:Bool = (curSecData != null && curSecData.mustHitSection == true);
 			if (isGfSection)
 			{
@@ -3535,10 +3770,13 @@ class ChartingState extends MusicBeatState implements PsychUIEventHandler.PsychU
 					iconP2.changeIcon('gf');
 			}
 
-			if(mustHitSection)
-				mustHitIndicator.x = iconP1.x + iconP1.width/2;
-			else
-				mustHitIndicator.x = iconP2.x + iconP2.width/2;
+			if(mustHitIndicator != null)
+			{
+				if(mustHitSection)
+					mustHitIndicator.x = iconP1.x + iconP1.width/2;
+				else
+					mustHitIndicator.x = iconP2.x + iconP2.width/2;
+			}
 		}
 		_lastGfSection = isGfSection;
 		_lastSec = curSec;
@@ -4017,7 +4255,8 @@ class ChartingState extends MusicBeatState implements PsychUIEventHandler.PsychU
 		resetSelectedNotes();
 		if (replace)
 		{
-			var oldNotes = clip.useNotes ? notes.filter(n -> n != null && n.strumTime >= from && n.strumTime < to && (clip.side == 0 || (n.songData[1] < 4) == (clip.side == 1))) : [];
+			var clipKeyCount:Int = getActiveKeyCount();
+			var oldNotes = clip.useNotes ? notes.filter(n -> n != null && n.strumTime >= from && n.strumTime < to && (clip.side == 0 || (n.songData[1] < clipKeyCount) == (clip.side == 1))) : [];
 			var oldEvents = clip.useEvents ? events.filter(e -> e != null && e.strumTime >= from && e.strumTime < to) : [];
 			// Una sola pasada (quitar una por una se traba con muchas notas)
 			if (oldNotes.length > 0)
@@ -4574,9 +4813,15 @@ class ChartingState extends MusicBeatState implements PsychUIEventHandler.PsychU
 		objY += 40;
 		playerDropDown = new PsychUIDropDownMenu(objX, objY, [''], function(id:Int, character:String)
 		{
+			var list:Array<String> = Song.getPlayers(PlayState.SONG);
+			list[0] = character;
+			PlayState.SONG.players = list;
 			PlayState.SONG.player1 = character;
+			Song.ensureMultiData(PlayState.SONG);
+			if(playersListInput != null) playersListInput.text = Song.getPlayers(PlayState.SONG).join(', ');
 			updateJsonData();
 			updateHeads(true);
+			updateSectionCharLimits();
 			loadMusic();
 			trace('selected $character');
 		});
@@ -4589,9 +4834,15 @@ class ChartingState extends MusicBeatState implements PsychUIEventHandler.PsychU
 		
 		opponentDropDown = new PsychUIDropDownMenu(objX, objY + 40, [''], function(id:Int, character:String)
 		{
+			var list:Array<String> = Song.getOpponents(PlayState.SONG);
+			list[0] = character;
+			PlayState.SONG.opponents = list;
 			PlayState.SONG.player2 = character;
+			Song.ensureMultiData(PlayState.SONG);
+			if(opponentsListInput != null) opponentsListInput.text = Song.getOpponents(PlayState.SONG).join(', ');
 			updateJsonData();
 			updateHeads(true);
+			updateSectionCharLimits();
 			loadMusic();
 			trace('selected $character');
 		});
@@ -4618,6 +4869,138 @@ class ChartingState extends MusicBeatState implements PsychUIEventHandler.PsychU
 		tab_group.add(girlfriendDropDown);
 		tab_group.add(opponentDropDown);
 		tab_group.add(playerDropDown);
+	}
+
+	var keyCountStepper:PsychUINumericStepper;
+	var playersListInput:PsychUIInputText;
+	var opponentsListInput:PsychUIInputText;
+	var sectionPlayerCharStepper:PsychUINumericStepper;
+	var sectionOpponentCharStepper:PsychUINumericStepper;
+
+	function parseCharacterList(text:String, fallback:String):Array<String>
+	{
+		var out:Array<String> = [];
+		if(text != null)
+		{
+			for (part in text.split(','))
+			{
+				var name:String = part.trim();
+				if(name.length > 0) out.push(name);
+			}
+		}
+		if(out.length < 1) out.push(fallback);
+		return out;
+	}
+
+	function sameStringList(a:Array<String>, b:Array<String>):Bool
+	{
+		if(a == null || b == null || a.length != b.length) return false;
+		for (i in 0...a.length)
+			if(a[i] != b[i]) return false;
+		return true;
+	}
+
+	function applyCharacterListInputs(?reloadAudio:Bool = true):Void
+	{
+		if(PlayState.SONG == null) return;
+		var curPlayers:Array<String> = Song.getPlayers(PlayState.SONG);
+		var curOpponents:Array<String> = Song.getOpponents(PlayState.SONG);
+		var newPlayers:Array<String> = playersListInput != null ? parseCharacterList(playersListInput.text, 'bf') : curPlayers.copy();
+		var newOpponents:Array<String> = opponentsListInput != null ? parseCharacterList(opponentsListInput.text, 'dad') : curOpponents.copy();
+		if(sameStringList(newPlayers, curPlayers) && sameStringList(newOpponents, curOpponents)) return;
+
+		PlayState.SONG.players = newPlayers;
+		PlayState.SONG.opponents = newOpponents;
+		Song.ensureMultiData(PlayState.SONG);
+		if(playerDropDown != null) playerDropDown.selectedLabel = PlayState.SONG.player1;
+		if(opponentDropDown != null) opponentDropDown.selectedLabel = PlayState.SONG.player2;
+		updateJsonData();
+		updateHeads(true);
+		updateSectionCharLimits();
+		if(reloadAudio) loadMusic();
+	}
+
+	function updateSectionCharLimits():Void
+	{
+		if(PlayState.SONG == null) return;
+		var sec = getCurChartSection();
+		if(sectionPlayerCharStepper != null)
+		{
+			var playersCount:Int = Song.getPlayers(PlayState.SONG).length;
+			sectionPlayerCharStepper.max = playersCount > 1 ? playersCount - 1 : 0;
+			sectionPlayerCharStepper.value = sec != null ? Song.getSectionPlayerIndex(sec, playersCount) : 0;
+		}
+		if(sectionOpponentCharStepper != null)
+		{
+			var opponentsCount:Int = Song.getOpponents(PlayState.SONG).length;
+			sectionOpponentCharStepper.max = opponentsCount > 1 ? opponentsCount - 1 : 0;
+			sectionOpponentCharStepper.value = sec != null ? Song.getSectionOpponentIndex(sec, opponentsCount) : 0;
+		}
+	}
+
+	function addMultiTab()
+	{
+		var tab_group = mainBox.getTab('Multi').menu;
+		var objX = 10;
+		var objY = 17;
+
+		keyCountStepper = new PsychUINumericStepper(objX, objY, 1, Song.getKeyCount(PlayState.SONG), Song.MIN_KEY_COUNT, Song.MAX_KEY_COUNT, 0, 70);
+		keyCountStepper.onValueChange = function()
+		{
+			var newCount:Int = Std.int(FlxMath.bound(keyCountStepper.value, Song.MIN_KEY_COUNT, Song.MAX_KEY_COUNT));
+			keyCountStepper.value = newCount;
+			setChartKeyCount(newCount);
+		};
+		tab_group.add(new FlxText(objX, objY - 15, 200, 'Key Count (4-18):'));
+		tab_group.add(keyCountStepper);
+
+		objY += 45;
+		playersListInput = new PsychUIInputText(objX, objY, 270, '', 8);
+		playersListInput.maxLength = 500;
+		playersListInput.unfocus = function() applyCharacterListInputs();
+		tab_group.add(new FlxText(objX, objY - 15, 270, 'Players (comma separated):'));
+		tab_group.add(playersListInput);
+
+		objY += 45;
+		opponentsListInput = new PsychUIInputText(objX, objY, 270, '', 8);
+		opponentsListInput.maxLength = 500;
+		opponentsListInput.unfocus = function() applyCharacterListInputs();
+		tab_group.add(new FlxText(objX, objY - 15, 270, 'Opponents (comma separated):'));
+		tab_group.add(opponentsListInput);
+
+		objY += 45;
+		sectionPlayerCharStepper = new PsychUINumericStepper(objX, objY, 1, 0, 0, 0, 0, 70);
+		sectionPlayerCharStepper.onValueChange = function()
+		{
+			var sec = getCurChartSection();
+			if(sec == null) return;
+			var playersCount:Int = Song.getPlayers(PlayState.SONG).length;
+			var maxIdx:Int = playersCount > 1 ? playersCount - 1 : 0;
+			var idx:Int = Std.int(FlxMath.bound(sectionPlayerCharStepper.value, 0, maxIdx));
+			sectionPlayerCharStepper.value = idx;
+			sec.playerChar = idx;
+			updateHeads(true);
+		};
+		tab_group.add(new FlxText(objX, objY - 15, 270, 'Current section Player slot:'));
+		tab_group.add(sectionPlayerCharStepper);
+
+		objY += 45;
+		sectionOpponentCharStepper = new PsychUINumericStepper(objX, objY, 1, 0, 0, 0, 0, 70);
+		sectionOpponentCharStepper.onValueChange = function()
+		{
+			var sec = getCurChartSection();
+			if(sec == null) return;
+			var opponentsCount:Int = Song.getOpponents(PlayState.SONG).length;
+			var maxIdx:Int = opponentsCount > 1 ? opponentsCount - 1 : 0;
+			var idx:Int = Std.int(FlxMath.bound(sectionOpponentCharStepper.value, 0, maxIdx));
+			sectionOpponentCharStepper.value = idx;
+			sec.opponentChar = idx;
+			updateHeads(true);
+		};
+		tab_group.add(new FlxText(objX, objY - 15, 270, 'Current section Opponent slot:'));
+		tab_group.add(sectionOpponentCharStepper);
+
+		updateSectionCharLimits();
 	}
 
 	var ratingInput:PsychUINumericStepper;
@@ -5978,6 +6361,8 @@ class ChartingState extends MusicBeatState implements PsychUIEventHandler.PsychU
 
 	function updateChartData()
 	{
+		if(PlayState.SONG == null) return;
+		applyCharacterListInputs(false);
 		for (secNum => section in PlayState.SONG.notes)
 			PlayState.SONG.notes[secNum].sectionNotes = [];
 
@@ -6562,7 +6947,7 @@ class ChartingState extends MusicBeatState implements PsychUIEventHandler.PsychU
 		waveformSprite.y = gridBg.y;
 		var width:Int = Std.int(GRID_SIZE * GRID_COLUMNS_PER_PLAYER * GRID_PLAYERS);
 		var height:Int = Std.int(gridBg.height);
-		if(Std.int(waveformSprite.height) != height && waveformSprite.pixels != null)
+		if((Std.int(waveformSprite.width) != width || Std.int(waveformSprite.height) != height) && waveformSprite.pixels != null)
 		{
 			waveformSprite.pixels.dispose();
 			waveformSprite.pixels.disposeImage();
@@ -6596,7 +6981,7 @@ class ChartingState extends MusicBeatState implements PsychUIEventHandler.PsychU
 		}
 
 		// Draws
-		var gSize:Int = Std.int(GRID_SIZE * 8);
+		var gSize:Int = width;
 		var hSize:Int = Std.int(gSize / 2);
 		var size:Float = 1;
 

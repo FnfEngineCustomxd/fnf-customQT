@@ -32,10 +32,9 @@ class StrumNote extends FlxSprite
 		rgbShader.enabled = false;
 		if(PlayState.SONG != null && PlayState.SONG.disableNoteRGB) useRGBShader = false;
 		
-		var arr:Array<FlxColor> = ClientPrefs.data.arrowRGB[leData];
-		if(PlayState.isPixelStage) arr = ClientPrefs.data.arrowRGBPixel[leData];
+		var arr:Array<FlxColor> = ClientPrefs.getArrowRGB(leData, PlayState.isPixelStage);
 		
-		if(leData <= arr.length)
+		if(arr != null && arr.length >= 3)
 		{
 			@:bypassAccessor
 			{
@@ -76,7 +75,8 @@ class StrumNote extends FlxSprite
 			loadGraphic(Paths.image('pixelUI/' + texture), true, Math.floor(width), Math.floor(height));
 
 			antialiasing = false;
-			setGraphicSize(Std.int(width * PlayState.daPixelZoom));
+			var pixelScale:Float = PlayState.daPixelZoom * (Note.arrowScale / Note.DEFAULT_ARROW_SCALE);
+			setGraphicSize(Std.int(width * pixelScale));
 
 			animation.add('green', [6]);
 			animation.add('red', [7]);
@@ -112,7 +112,7 @@ class StrumNote extends FlxSprite
 
 			antialiasing = ClientPrefs.data.antialiasing;
 			var noteScale = ClientPrefs.data.extraHints == "ARROWS";
-			setGraphicSize(Std.int(width * 0.7));
+			setGraphicSize(Std.int(width * Note.arrowScale));
 
 			switch (Math.abs(noteData) % 4)
 			{
@@ -150,7 +150,7 @@ class StrumNote extends FlxSprite
 		final isHitboxArrowMode = ClientPrefs.data.extraHints == "ARROWS" && ClientPrefs.data.middleScroll;
 		//Spacing between arrows
 		final ARROW_SPREAD = 90;
-		if(isHitboxArrowMode && player == 1) {
+		if(isHitboxArrowMode && player == 1 && Note.activeKeyCount <= 4) {
 			x += ARROW_SPREAD * (noteData-1);
 			x -= 45;
 		}

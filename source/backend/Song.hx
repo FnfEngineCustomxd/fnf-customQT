@@ -30,6 +30,11 @@ typedef SwagSong =
 
 	@:optional var arrowSkin:String;
 	@:optional var splashSkin:String;
+
+	// Multi-key & multi-character extensions (optional, legacy charts default to 4K / 1 BF / 1 opponent)
+	@:optional var keyCount:Int;
+	@:optional var players:Array<String>;
+	@:optional var opponents:Array<String>;
 }
 
 typedef SwagSection =
@@ -41,6 +46,9 @@ typedef SwagSection =
 	@:optional var gfSection:Bool;
 	@:optional var bpm:Float;
 	@:optional var changeBPM:Bool;
+	// Which characters from Song.players / Song.opponents sing this section (0-indexed)
+	@:optional var playerChar:Int;
+	@:optional var opponentChar:Int;
 }
 
 class Song
@@ -63,6 +71,107 @@ class Song
 	public var player2:String = 'dad';
 	public var gfVersion:String = 'gf';
 	public var format:String = 'psych_v1';
+
+	// Multi-key / multi-character helpers
+	public static inline var DEFAULT_KEY_COUNT:Int = 4;
+	public static inline var MIN_KEY_COUNT:Int = 4;
+	public static inline var MAX_KEY_COUNT:Int = 18;
+
+	public var keyCount:Int = 4;
+	public var players:Array<String> = ['bf'];
+	public var opponents:Array<String> = ['dad'];
+
+	/** Normalizes and returns the chart's key count (columns per side). */
+	public static function getKeyCount(song:SwagSong):Int
+	{
+		if (song == null) return DEFAULT_KEY_COUNT;
+		var raw:Dynamic = Reflect.field(song, 'keyCount');
+		if (raw == null) return DEFAULT_KEY_COUNT;
+		var parsed:Null<Float> = Std.parseFloat(Std.string(raw));
+		if (parsed == null || Math.isNaN(parsed)) return DEFAULT_KEY_COUNT;
+		var count:Int = Std.int(parsed);
+		if (count < MIN_KEY_COUNT) count = MIN_KEY_COUNT;
+		if (count > MAX_KEY_COUNT) count = MAX_KEY_COUNT;
+		return count;
+	}
+
+	public static function sanitizeCharList(raw:Dynamic, fallback:String):Array<String>
+	{
+		var list:Array<String> = [];
+		if (raw != null && Std.isOfType(raw, Array))
+		{
+			for (item in (cast raw : Array<Dynamic>))
+			{
+				if (item == null) continue;
+				var name:String = Std.string(item).trim();
+				if (name.length > 0) list.push(name);
+			}
+		}
+		if (list.length < 1)
+		{
+			var fb:String = fallback != null ? fallback.trim() : '';
+			list.push(fb.length > 0 ? fb : 'bf');
+		}
+		return list;
+	}
+
+	/** BF characters used by this chart (index 0 is also Song.player1). */
+	public static function getPlayers(song:SwagSong):Array<String>
+	{
+		if (song == null) return ['bf'];
+		var raw:Dynamic = Reflect.field(song, 'players');
+		var fallback:String = Reflect.field(song, 'player1');
+		return sanitizeCharList(raw, fallback != null ? Std.string(fallback) : 'bf');
+	}
+
+	/** Opponent characters used by this chart (index 0 is also Song.player2). */
+	public static function getOpponents(song:SwagSong):Array<String>
+	{
+		if (song == null) return ['dad'];
+		var raw:Dynamic = Reflect.field(song, 'opponents');
+		var fallback:String = Reflect.field(song, 'player2');
+		return sanitizeCharList(raw, fallback != null ? Std.string(fallback) : 'dad');
+	}
+
+	/** Ensures keyCount/players/opponents exist and keep legacy player1/player2 in sync with index 0. */
+	public static function ensureMultiData(song:SwagSong):Void
+	{
+		if (song == null) return;
+		var kc:Int = getKeyCount(song);
+		var pl:Array<String> = getPlayers(song);
+		var op:Array<String> = getOpponents(song);
+		song.keyCount = kc;
+		song.players = pl;
+		song.opponents = op;
+		song.player1 = pl[0];
+		song.player2 = op[0];
+	}
+
+	public static function getSectionPlayerIndex(section:SwagSection, playersCount:Int):Int
+	{
+		if (section == null || playersCount < 1) return 0;
+		var raw:Dynamic = Reflect.field(section, 'playerChar');
+		if (raw == null) return 0;
+		var parsed:Null<Float> = Std.parseFloat(Std.string(raw));
+		if (parsed == null || Math.isNaN(parsed)) return 0;
+		var idx:Int = Std.int(parsed);
+		if (idx < 0) idx = 0;
+		if (idx >= playersCount) idx = playersCount - 1;
+		return idx;
+	}
+
+	public static function getSectionOpponentIndex(section:SwagSection, opponentsCount:Int):Int
+	{
+		if (section == null || opponentsCount < 1) return 0;
+		var raw:Dynamic = Reflect.field(section, 'opponentChar');
+		if (raw == null) return 0;
+		var parsed:Null<Float> = Std.parseFloat(Std.string(raw));
+		if (parsed == null || Math.isNaN(parsed)) return 0;
+		var idx:Int = Std.int(parsed);
+		if (idx < 0) idx = 0;
+		if (idx >= opponentsCount) idx = opponentsCount - 1;
+		return idx;
+	}
 
 	public static function convert(songJson:Dynamic) // Convert old charts to psych_v1 format
 	{
@@ -98,6 +207,7 @@ class Song
 
 		var sectionsData:Array<SwagSection> = songJson.notes;
 		if(sectionsData == null) return;
+		var keyCount:Int = getKeyCount(cast songJson);
 
 		for (section in sectionsData)
 		{
@@ -110,8 +220,9 @@ class Song
 
 			for (note in section.sectionNotes)
 			{
-				var gottaHitNote:Bool = (note[1] < 4) ? section.mustHitSection : !section.mustHitSection;
-				note[1] = (note[1] % 4) + (gottaHitNote ? 0 : 4);
+				var rawData:Int = Std.int(note[1]);
+				var gottaHitNote:Bool = (rawData < keyCount) ? section.mustHitSection : !section.mustHitSection;
+				note[1] = (rawData % keyCount) + (gottaHitNote ? 0 : keyCount);
 
 				if(note[3] != null && !Std.isOfType(note[3], String))
 					note[3] = Note.defaultNoteTypes[note[3]]; //compatibility with Week 7 and 0.1-0.3 psych charts
@@ -178,6 +289,7 @@ class Song
 					}
 			}
 		}
+		ensureMultiData(songJson);
 		return songJson;
 	}
 }

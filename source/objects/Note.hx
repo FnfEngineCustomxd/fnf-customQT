@@ -94,9 +94,50 @@ class Note extends FlxSprite
 	public var lowPriority:Bool = false;
 
 	public static var SUSTAIN_SIZE:Int = 44;
+	public static var DEFAULT_ARROW_SCALE:Float = 0.7;
 	public static var swagWidth:Float = 160 * 0.7;
+	public static var arrowScale:Float = 0.7;
+	public static var activeKeyCount:Int = 4;
 	public static var colArray:Array<String> = ['purple', 'blue', 'green', 'red'];
 	public static var defaultNoteSkin(default, never):String = 'noteSkins/NOTE_assets';
+
+	/** Which character (index in Song.players / Song.opponents) this note belongs to. */
+	public var charIndex:Int = 0;
+
+	/** Visual arrow index (0..3) for any multi-key lane. */
+	public static inline function getVisualIndex(noteData:Int):Int
+	{
+		var idx:Int = noteData % colArray.length;
+		if (idx < 0) idx += colArray.length;
+		return idx;
+	}
+
+	/** Updates shared arrow scale/width so N lanes fit on screen (4K keeps the classic size). */
+	public static function configureMetrics(keyCount:Int, ?baseScale:Float = null):Void
+	{
+		if (keyCount < 4) keyCount = 4;
+		if (keyCount > 18) keyCount = 18;
+		activeKeyCount = keyCount;
+		var scale:Float = baseScale != null ? baseScale : DEFAULT_ARROW_SCALE;
+		if (keyCount > 4)
+		{
+			var maxSideWidth:Float = (FlxG.width / 2) - 100;
+			if (maxSideWidth < 200) maxSideWidth = 200;
+			var targetWidth:Float = maxSideWidth / keyCount;
+			var baseWidth:Float = 160 * scale;
+			if (targetWidth < baseWidth)
+				scale *= targetWidth / baseWidth;
+		}
+		arrowScale = scale;
+		swagWidth = 160 * scale;
+	}
+
+	public static function resetMetrics():Void
+	{
+		activeKeyCount = 4;
+		arrowScale = DEFAULT_ARROW_SCALE;
+		swagWidth = 160 * DEFAULT_ARROW_SCALE;
+	}
 
 	public var noteSplashData:NoteSplashData = {
 		disabled: false,
@@ -175,10 +216,9 @@ class Note extends FlxSprite
 
 	public function defaultRGB()
 	{
-		var arr:Array<FlxColor> = ClientPrefs.data.arrowRGB[noteData];
-		if(PlayState.isPixelStage) arr = ClientPrefs.data.arrowRGBPixel[noteData];
+		var arr:Array<FlxColor> = ClientPrefs.getArrowRGB(noteData, PlayState.isPixelStage);
 
-		if (arr != null && noteData > -1 && noteData <= arr.length)
+		if (arr != null && arr.length >= 3)
 		{
 			rgbShader.r = arr[0];
 			rgbShader.g = arr[1];
@@ -267,9 +307,8 @@ class Note extends FlxSprite
 			texture = '';
 
 			x += swagWidth * (noteData);
-			if(!isSustainNote && noteData < colArray.length) { //Doing this 'if' check to fix the warnings on Senpai songs
-				var animToPlay:String = '';
-				animToPlay = colArray[noteData % colArray.length];
+			if(!isSustainNote) {
+				var animToPlay:String = colArray[getVisualIndex(noteData)];
 				animation.play(animToPlay + 'Scroll');
 			}
 		}
@@ -289,7 +328,7 @@ class Note extends FlxSprite
 			offsetX += width / 2;
 			copyAngle = false;
 
-			animation.play(colArray[noteData % colArray.length] + 'holdend');
+			animation.play(colArray[getVisualIndex(noteData)] + 'holdend');
 
 			updateHitbox();
 
@@ -300,7 +339,7 @@ class Note extends FlxSprite
 
 			if (prevNote.isSustainNote)
 			{
-				prevNote.animation.play(colArray[prevNote.noteData % colArray.length] + 'hold');
+				prevNote.animation.play(colArray[getVisualIndex(prevNote.noteData)] + 'hold');
 
 				prevNote.scale.y *= Conductor.stepCrochet / 100 * 1.05;
 				if(createdFrom != null && createdFrom.songSpeed != null) prevNote.scale.y *= createdFrom.songSpeed;
@@ -330,12 +369,14 @@ class Note extends FlxSprite
 
 	public static function initializeGlobalRGBShader(noteData:Int)
 	{
+		if (globalRgbShaders.length <= noteData)
+			globalRgbShaders.resize(noteData + 1);
 		if(globalRgbShaders[noteData] == null)
 		{
 			var newRGB:RGBPalette = new RGBPalette();
-			var arr:Array<FlxColor> = (!PlayState.isPixelStage) ? ClientPrefs.data.arrowRGB[noteData] : ClientPrefs.data.arrowRGBPixel[noteData];
+			var arr:Array<FlxColor> = ClientPrefs.getArrowRGB(noteData, PlayState.isPixelStage);
 			
-			if (arr != null && noteData > -1 && noteData <= arr.length)
+			if (arr != null && arr.length >= 3)
 			{
 				newRGB.r = arr[0];
 				newRGB.g = arr[1];
@@ -398,7 +439,8 @@ class Note extends FlxSprite
 				var graphic = Paths.image('pixelUI/' + skinPixel + skinPostfix);
 				loadGraphic(graphic, true, Math.floor(graphic.width / 4), Math.floor(graphic.height / 5));
 			}
-			setGraphicSize(Std.int(width * PlayState.daPixelZoom));
+			var pixelScale:Float = PlayState.daPixelZoom * (arrowScale / DEFAULT_ARROW_SCALE);
+			setGraphicSize(Std.int(width * pixelScale));
 			loadPixelNoteAnims();
 			antialiasing = false;
 
@@ -455,30 +497,34 @@ class Note extends FlxSprite
 	}
 
 	function loadNoteAnims() {
-		if (colArray[noteData] == null)
+		if (colArray.length < 1)
 			return;
+		var visualIndex:Int = getVisualIndex(noteData);
+		var col:String = colArray[visualIndex];
 
 		if (isSustainNote)
 		{
 			attemptToAddAnimationByPrefix('purpleholdend', 'pruple end hold', 24, true); // this fixes some retarded typo from the original note .FLA
-			animation.addByPrefix(colArray[noteData] + 'holdend', colArray[noteData] + ' hold end', 24, true);
-			animation.addByPrefix(colArray[noteData] + 'hold', colArray[noteData] + ' hold piece', 24, true);
+			animation.addByPrefix(col + 'holdend', col + ' hold end', 24, true);
+			animation.addByPrefix(col + 'hold', col + ' hold piece', 24, true);
 		}
-		else animation.addByPrefix(colArray[noteData] + 'Scroll', colArray[noteData] + '0');
+		else animation.addByPrefix(col + 'Scroll', col + '0');
 
-		setGraphicSize(Std.int(width * 0.7));
+		setGraphicSize(Std.int(width * arrowScale));
 		updateHitbox();
 	}
 
 	function loadPixelNoteAnims() {
-		if (colArray[noteData] == null)
+		if (colArray.length < 1)
 			return;
+		var visualIndex:Int = getVisualIndex(noteData);
+		var col:String = colArray[visualIndex];
 
 		if(isSustainNote)
 		{
-			animation.add(colArray[noteData] + 'holdend', [noteData + 4], 24, true);
-			animation.add(colArray[noteData] + 'hold', [noteData], 24, true);
-		} else animation.add(colArray[noteData] + 'Scroll', [noteData + 4], 24, true);
+			animation.add(col + 'holdend', [visualIndex + 4], 24, true);
+			animation.add(col + 'hold', [visualIndex], 24, true);
+		} else animation.add(col + 'Scroll', [visualIndex + 4], 24, true);
 	}
 
 	function attemptToAddAnimationByPrefix(name:String, prefix:String, framerate:Float = 24, doLoop:Bool = true)

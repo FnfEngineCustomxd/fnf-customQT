@@ -42,12 +42,8 @@ class EditorPlayState extends MusicBeatSubstate
 	var lastRating:FlxSprite;
 	var lastCombo:FlxSprite;
 	var lastScore:Array<FlxSprite> = [];
-	var keysArray:Array<String> = [
-		'note_left',
-		'note_down',
-		'note_up',
-		'note_right'
-	];
+	var keysArray:Array<String> = [];
+	var totalColumns:Int = 4;
 	
 	var songHits:Int = 0;
 	var songMisses:Int = 0;
@@ -86,6 +82,12 @@ class EditorPlayState extends MusicBeatSubstate
 
 	override function create()
 	{
+		// Multi-key: preview uses the same key count / key binds as the chart.
+		Song.ensureMultiData(PlayState.SONG);
+		totalColumns = Song.getKeyCount(PlayState.SONG);
+		keysArray = ClientPrefs.getNoteKeys(totalColumns);
+		Note.configureMetrics(totalColumns, 0.7);
+
 		Conductor.safeZoneOffset = (ClientPrefs.data.safeFrames / 60) * 1000 * playbackRate;
 		Conductor.songPosition -= startOffset;
 		startOffset = Conductor.crochet;
@@ -170,7 +172,7 @@ class EditorPlayState extends MusicBeatSubstate
 		addTouchPadCamera(false);
 		#end
 
-		addHitbox();
+		addHitbox(false, totalColumns);
 		hitbox.visible = true;
 		hitbox.onButtonDown.add(onHintPress);
 		hitbox.onButtonUp.add(onHintRelease);
@@ -297,6 +299,7 @@ class EditorPlayState extends MusicBeatSubstate
 		FlxG.stage.removeEventListener(KeyboardEvent.KEY_DOWN, onKeyPress);
 		FlxG.stage.removeEventListener(KeyboardEvent.KEY_UP, onKeyRelease);
 		FlxG.mouse.visible = true;
+		Note.resetMetrics();
 		NoteSplash.configs.clear();
 		FlxG.sound.list.remove(inst);
 		flixel.util.FlxDestroyUtil.destroy(inst);
@@ -347,6 +350,8 @@ class EditorPlayState extends MusicBeatSubstate
 
 		var daBpm:Float = (PlayState.SONG.notes[0].changeBPM == true) ? PlayState.SONG.notes[0].bpm : PlayState.SONG.bpm;
 		var oldNote:Note = null;
+		var middleLaneSplit:Int = Std.int(totalColumns / 2);
+		if (middleLaneSplit < 1) middleLaneSplit = 1;
 
 		// Section Time/Crochet
 		var noteSec:Int = 0;
@@ -436,24 +441,28 @@ class EditorPlayState extends MusicBeatSubstate
 						oldNote.resizeByRatio(curStepCrochet / Conductor.stepCrochet);
 					}
 
-					if (sustainNote.mustPress) sustainNote.x += FlxG.width / 2; // general offset
+					if(ClientPrefs.data.middleScroll && totalColumns > 4)
+						sustainNote.x = sustainNote.mustPress ? PlayState.getMiddleScrollPlayerX(note.noteData, totalColumns) : PlayState.getMiddleScrollOpponentX(note.noteData, totalColumns);
+					else if (sustainNote.mustPress) sustainNote.x += FlxG.width / 2; // general offset
 					else if(ClientPrefs.data.middleScroll)
 					{
 						sustainNote.x += 310;
-						if(sustainNote.noteData > 1) //Up and Right
+						if(sustainNote.noteData >= middleLaneSplit) // Right half of the lane group
 							sustainNote.x += FlxG.width / 2 + 25;
 					}
 				}
 			}
 
-			if (swagNote.mustPress)
+			if(ClientPrefs.data.middleScroll && totalColumns > 4)
+				swagNote.x = swagNote.mustPress ? PlayState.getMiddleScrollPlayerX(note.noteData, totalColumns) : PlayState.getMiddleScrollOpponentX(note.noteData, totalColumns);
+			else if (swagNote.mustPress)
 			{
 				swagNote.x += FlxG.width / 2; // general offset
 			}
 			else if(ClientPrefs.data.middleScroll)
 			{
 				swagNote.x += 310;
-				if(swagNote.noteData > 1) //Up and Right
+				if(swagNote.noteData >= middleLaneSplit) // Right half of the lane group
 				{
 					swagNote.x += FlxG.width / 2 + 25;
 				}
@@ -467,7 +476,8 @@ class EditorPlayState extends MusicBeatSubstate
 	{
 		var strumLineX:Float = ClientPrefs.data.middleScroll ? PlayState.STRUM_X_MIDDLESCROLL : PlayState.STRUM_X;
 		var strumLineY:Float = ClientPrefs.data.downScroll ? (FlxG.height - 150) : 50;
-		for (i in 0...4)
+		final middleLaneSplit:Int = Std.int(totalColumns / 2);
+		for (i in 0...totalColumns)
 		{
 			// FlxG.log.add(i);
 			var targetAlpha:Float = 1;
@@ -488,15 +498,21 @@ class EditorPlayState extends MusicBeatSubstate
 				if(ClientPrefs.data.middleScroll)
 				{
 					babyArrow.x += 310;
-					if(i > 1) { //Up and Right
+					if(i >= middleLaneSplit) // Right half of the lane group
 						babyArrow.x += FlxG.width / 2 + 25;
-					}
 				}
 				opponentStrums.add(babyArrow);
 			}
 
 			strumLineNotes.add(babyArrow);
 			babyArrow.playerPosition();
+			if(ClientPrefs.data.middleScroll && totalColumns > 4)
+			{
+				if(player == 1)
+					babyArrow.x = PlayState.getMiddleScrollPlayerX(i, totalColumns);
+				else
+					babyArrow.x = PlayState.getMiddleScrollOpponentX(i, totalColumns);
+			}
 		}
 	}
 
@@ -768,16 +784,31 @@ class EditorPlayState extends MusicBeatSubstate
 	}
 
 	#if TOUCH_CONTROLS_ALLOWED
+	private function getMobileButtonLane(button:TouchButton):Int
+	{
+		if (button == null || button.IDs == null || button.IDs.length < 1)
+			return -1;
+		var inputId:MobileInputID = button.IDs[0];
+		if (inputId.toString().startsWith('HITBOX') && button.IDs.length > 1)
+			inputId = button.IDs[1];
+		var lane:Int = MobileInputID.toNoteLane(inputId);
+		if (lane >= 0)
+			return lane;
+		return cast inputId;
+	}
+
 	private function onHintPress(button:TouchButton):Void
 	{
-		var buttonCode:Int = (button.IDs[0].toString().startsWith('HITBOX')) ? button.IDs[1] : button.IDs[0];
+		var buttonCode:Int = getMobileButtonLane(button);
+		if (buttonCode < 0)
+			return;
 		if (button.justPressed) keyPressed(buttonCode);
 	}
 
 	private function onHintRelease(button:TouchButton):Void
 	{
-		var buttonCode:Int = (button.IDs[0].toString().startsWith('HITBOX')) ? button.IDs[1] : button.IDs[0];
-		if(buttonCode > -1) keyReleased(buttonCode);
+		var buttonCode:Int = getMobileButtonLane(button);
+		if (buttonCode > -1) keyReleased(buttonCode);
 	}
 	#end
 	

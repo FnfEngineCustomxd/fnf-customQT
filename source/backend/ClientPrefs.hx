@@ -189,6 +189,21 @@ class ClientPrefs {
 		'note_left'		=> [A, LEFT],
 		'note_down'		=> [S, DOWN],
 		'note_right'	=> [D, RIGHT],
+		// Extra lanes for multi-key charts (5K+). Lane 0..3 use the 4 names above.
+		'note_5'		=> [Q, NONE],
+		'note_6'		=> [E, NONE],
+		'note_7'		=> [T, NONE],
+		'note_8'		=> [Y, NONE],
+		'note_9'		=> [U, NONE],
+		'note_10'		=> [I, NONE],
+		'note_11'		=> [O, NONE],
+		'note_12'		=> [P, NONE],
+		'note_13'		=> [F, NONE],
+		'note_14'		=> [G, NONE],
+		'note_15'		=> [H, NONE],
+		'note_16'		=> [J, NONE],
+		'note_17'		=> [K, NONE],
+		'note_18'		=> [L, NONE],
 		
 		'ui_up'			=> [W, UP],
 		'ui_left'		=> [A, LEFT],
@@ -218,6 +233,21 @@ class ClientPrefs {
 		'note_left'		=> [DPAD_LEFT, X],
 		'note_down'		=> [DPAD_DOWN, A],
 		'note_right'	=> [DPAD_RIGHT, B],
+		// Extra lanes for multi-key charts (bind these manually in Controls)
+		'note_5'		=> [NONE, NONE],
+		'note_6'		=> [NONE, NONE],
+		'note_7'		=> [NONE, NONE],
+		'note_8'		=> [NONE, NONE],
+		'note_9'		=> [NONE, NONE],
+		'note_10'		=> [NONE, NONE],
+		'note_11'		=> [NONE, NONE],
+		'note_12'		=> [NONE, NONE],
+		'note_13'		=> [NONE, NONE],
+		'note_14'		=> [NONE, NONE],
+		'note_15'		=> [NONE, NONE],
+		'note_16'		=> [NONE, NONE],
+		'note_17'		=> [NONE, NONE],
+		'note_18'		=> [NONE, NONE],
 		
 		'ui_up'			=> [DPAD_UP, LEFT_STICK_DIGITAL_UP],
 		'ui_left'		=> [DPAD_LEFT, LEFT_STICK_DIGITAL_LEFT],
@@ -240,6 +270,21 @@ class ClientPrefs {
 		'note_left'		=> [HITBOX_LEFT],
 		'note_down'		=> [HITBOX_DOWN],
 		'note_right'	=> [HITBOX_RIGHT],
+		// Extra lanes for multi-key charts (hitbox creates NOTE_5..NOTE_18 buttons dynamically)
+		'note_5'		=> [NOTE_5],
+		'note_6'		=> [NOTE_6],
+		'note_7'		=> [NOTE_7],
+		'note_8'		=> [NOTE_8],
+		'note_9'		=> [NOTE_9],
+		'note_10'		=> [NOTE_10],
+		'note_11'		=> [NOTE_11],
+		'note_12'		=> [NOTE_12],
+		'note_13'		=> [NOTE_13],
+		'note_14'		=> [NOTE_14],
+		'note_15'		=> [NOTE_15],
+		'note_16'		=> [NOTE_16],
+		'note_17'		=> [NOTE_17],
+		'note_18'		=> [NOTE_18],
 
 		'ui_up'			=> [UP],
 		'ui_left'		=> [LEFT],
@@ -259,6 +304,39 @@ class ClientPrefs {
 	public static var defaultMobileBinds:Map<String, Array<MobileInputID>> = null;
 	public static var defaultKeys:Map<String, Array<FlxKey>> = null;
 	public static var defaultButtons:Map<String, Array<FlxGamepadInputID>> = null;
+
+	/** Returns the bind name for a note lane (0 = left ... 3 = right, 4+ = note_5 ...). */
+	public static function getNoteKeyName(lane:Int):String
+	{
+		switch (lane)
+		{
+			case 0: return 'note_left';
+			case 1: return 'note_down';
+			case 2: return 'note_up';
+			case 3: return 'note_right';
+		}
+		return 'note_' + (lane + 1);
+	}
+
+	/** Builds the ordered key bind name list for a chart with `keyCount` lanes per side. */
+	public static function getNoteKeys(keyCount:Int):Array<String>
+	{
+		if (keyCount < 4) keyCount = 4;
+		if (keyCount > 18) keyCount = 18;
+		var arr:Array<String> = [];
+		for (i in 0...keyCount) arr.push(getNoteKeyName(i));
+		return arr;
+	}
+
+	/** Safe arrow palette lookup that wraps extra lanes (5K+) over the 4 base colors. */
+	public static function getArrowRGB(noteData:Int, pixel:Bool = false):Array<FlxColor>
+	{
+		var palette:Array<Array<FlxColor>> = pixel ? data.arrowRGBPixel : data.arrowRGB;
+		if (palette == null || palette.length < 1) return null;
+		var idx:Int = noteData % palette.length;
+		if (idx < 0) idx += palette.length;
+		return palette[idx];
+	}
 
 	public static function resetKeys(controller:Null<Bool> = null) //Null = both, False = Keyboard, True = Controller
 	{

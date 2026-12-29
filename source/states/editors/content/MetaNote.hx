@@ -23,10 +23,12 @@ class MetaNote extends Note
 
 	public function changeNoteData(v:Int)
 	{
+		var keyCount:Int = ChartingState.getActiveKeyCount();
 		this.chartNoteData = v; //despite being so arbitrary its sadly needed to fix a bug on moving notes
 		this.songData[1] = v;
-		this.noteData = v % ChartingState.GRID_COLUMNS_PER_PLAYER;
-		this.mustPress = (v < ChartingState.GRID_COLUMNS_PER_PLAYER);
+		this.noteData = v % keyCount;
+		if(this.noteData < 0) this.noteData += keyCount;
+		this.mustPress = (v < keyCount);
 		
 		if(!PlayState.isPixelStage)
 			loadNoteAnims();
@@ -36,7 +38,7 @@ class MetaNote extends Note
 		if(Note.globalRgbShaders.contains(rgbShader.parent)) //Is using a default shader
 			rgbShader = new RGBShaderReference(this, Note.initializeGlobalRGBShader(noteData));
 
-		animation.play(Note.colArray[this.noteData % Note.colArray.length] + 'Scroll');
+		animation.play(Note.colArray[Note.getVisualIndex(this.noteData)] + 'Scroll');
 		updateHitbox();
 		if(width > height)
 			setGraphicSize(ChartingState.GRID_SIZE);

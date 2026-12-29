@@ -143,6 +143,15 @@ class PlayState extends MusicBeatState
 	public var gf:Character = null;
 	public var boyfriend:Character = null;
 
+	// Multi-character support: all chart players/opponents live in these arrays.
+	// Each section selects one slot per side via playerChar / opponentChar (0-indexed).
+	public var playerCharacters:Array<Character> = [];
+	public var opponentCharacters:Array<Character> = [];
+	public var playerNames:Array<String> = [];
+	public var opponentNames:Array<String> = [];
+	public var activePlayerIndex:Int = 0;
+	public var activeOpponentIndex:Int = 0;
+
 	public var notes:FlxTypedGroup<Note>;
 	public var unspawnNotes:Array<Note> = [];
 	public var eventNotes:Array<EventNote> = [];
@@ -332,7 +341,10 @@ class PlayState extends MusicBeatState
 		PauseSubState.songName = null; // Reset to default
 		playbackRate = ClientPrefs.getGameplaySetting('songspeed');
 
-		keysArray = ['note_left', 'note_down', 'note_up', 'note_right'];
+		// Multi-key: chart keyCount defines the number of lanes per side (4..18).
+		Song.ensureMultiData(SONG);
+		totalColumns = Song.getKeyCount(SONG);
+		keysArray = ClientPrefs.getNoteKeys(totalColumns);
 
 		if (FlxG.sound.music != null)
 			FlxG.sound.music.stop();
@@ -467,13 +479,38 @@ class PlayState extends MusicBeatState
 			gfGroup.add(gf);
 		}
 
-		dad = new Character(0, 0, SONG.player2);
-		startCharacterPos(dad, true);
-		dadGroup.add(dad);
+		// Multi-character: create every opponent and player declared in the chart.
+		Song.ensureMultiData(SONG);
+		playerNames = SONG.players;
+		opponentNames = SONG.opponents;
+		playerCharacters = [];
+		opponentCharacters = [];
+		for (name in opponentNames)
+		{
+			var newOpp:Character = createSideCharacter(name, false);
+			opponentCharacters.push(newOpp);
+		}
+		for (name in playerNames)
+		{
+			var newPlr:Character = createSideCharacter(name, true);
+			playerCharacters.push(newPlr);
+		}
+		if (opponentCharacters.length < 1)
+		{
+			var fallbackOpp:Character = createSideCharacter('dad', false);
+			opponentCharacters.push(fallbackOpp);
+		}
+		if (playerCharacters.length < 1)
+		{
+			var fallbackPlr:Character = createSideCharacter('bf', true);
+			playerCharacters.push(fallbackPlr);
+		}
 
-		boyfriend = new Character(0, 0, SONG.player1, true);
-		startCharacterPos(boyfriend);
-		boyfriendGroup.add(boyfriend);
+		activePlayerIndex = 0;
+		activeOpponentIndex = 0;
+		boyfriend = playerCharacters[0];
+		dad = opponentCharacters[0];
+		applyActiveCharactersForSection(0);
 
 		if (stageData.objects != null && stageData.objects.length > 0)
 		{
@@ -518,23 +555,42 @@ class PlayState extends MusicBeatState
 			camPos.y += gf.getGraphicMidpoint().y + gf.cameraPosition[1];
 		}
 
-		if (dad.curCharacter.startsWith('gf'))
+		if (dad != null && dad.curCharacter.startsWith('gf'))
 		{
 			dad.setPosition(GF_X, GF_Y);
 			if (gf != null)
 				gf.visible = false;
 		}
+		updateCharacterVisibility();
 
 		#if (LUA_ALLOWED || HSCRIPT_ALLOWED)
 		// STAGE SCRIPTS
 		#if LUA_ALLOWED startLuasNamed('stages/' + curStage + '.lua'); #end
 		#if HSCRIPT_ALLOWED startHScriptsNamed('stages/' + curStage + '.hx'); #end
 
-		// CHARACTER SCRIPTS
-		if (gf != null)
+		// CHARACTER SCRIPTS (all unique characters in the chart)
+		var startedCharScripts:Array<String> = [];
+		if (gf != null && !startedCharScripts.contains(gf.curCharacter))
+		{
+			startedCharScripts.push(gf.curCharacter);
 			startCharacterScripts(gf.curCharacter);
-		startCharacterScripts(dad.curCharacter);
-		startCharacterScripts(boyfriend.curCharacter);
+		}
+		for (char in opponentCharacters)
+		{
+			if (char != null && !startedCharScripts.contains(char.curCharacter))
+			{
+				startedCharScripts.push(char.curCharacter);
+				startCharacterScripts(char.curCharacter);
+			}
+		}
+		for (char in playerCharacters)
+		{
+			if (char != null && !startedCharScripts.contains(char.curCharacter))
+			{
+				startedCharScripts.push(char.curCharacter);
+				startCharacterScripts(char.curCharacter);
+			}
+		}
 		#end
 
 		uiGroup = new FlxSpriteGroup();
@@ -573,6 +629,8 @@ class PlayState extends MusicBeatState
 			timeTxt.y += 3;
 		}
 
+		// Multi-key metrics must be ready before notes/strums are created.
+		Note.configureMetrics(totalColumns, isHitboxArrowMode() ? 0.8 : 0.7);
 		generateSong();
 
 		noteGroup.add(grpNoteSplashes);
@@ -707,7 +765,7 @@ class PlayState extends MusicBeatState
 		#if TOUCH_CONTROLS_ALLOWED
 		// Las canciones con KB necesitan el botón extra para esquivar
 		var needsDodge:Bool = (ClientPrefs.data.kbDodge || ClientPrefs.data.kbDodge2) && KBDodge.chartHasKBEvents();
-		addHitbox(false, needsDodge);
+		addHitbox(false, needsDodge, totalColumns);
 		hitbox.visible = true;
 		hitbox.onButtonDown.add(onHintPress);
 		hitbox.onButtonUp.add(onHintRelease);
@@ -1032,6 +1090,119 @@ class PlayState extends MusicBeatState
 		return boyfriendGroup;
 	}
 	//*
+
+	/** Creates (or reuses) a character on the requested side and registers it in the map/group. */
+	private function createSideCharacter(name:String, isPlayerSide:Bool):Character
+	{
+		var map:Map<String, Character> = isPlayerSide ? boyfriendMap : dadMap;
+		var group:FlxSpriteGroup = isPlayerSide ? boyfriendGroup : dadGroup;
+		var existing:Character = map.get(name);
+		if (existing != null)
+			return existing;
+
+		var char:Character = new Character(0, 0, name, isPlayerSide);
+		startCharacterPos(char, !isPlayerSide);
+		group.add(char);
+		char.visible = false;
+		map.set(name, char);
+		return char;
+	}
+
+	/** Only the currently active character per side is visible (plus GF when not replaced by an opponent). */
+	public function updateCharacterVisibility():Void
+	{
+		for (char in playerCharacters)
+			if (char != null)
+				char.visible = (char == boyfriend);
+		for (char in opponentCharacters)
+			if (char != null)
+				char.visible = (char == dad);
+		if (gf != null)
+			gf.visible = (dad == null || !dad.curCharacter.startsWith('gf'));
+	}
+
+	public function getPlayerCharacterForIndex(index:Int):Character
+	{
+		if (playerCharacters == null || playerCharacters.length < 1)
+			return boyfriend;
+		if (index < 0) index = 0;
+		if (index >= playerCharacters.length) index = playerCharacters.length - 1;
+		var char:Character = playerCharacters[index];
+		return char != null ? char : boyfriend;
+	}
+
+	public function getOpponentCharacterForIndex(index:Int):Character
+	{
+		if (opponentCharacters == null || opponentCharacters.length < 1)
+			return dad;
+		if (index < 0) index = 0;
+		if (index >= opponentCharacters.length) index = opponentCharacters.length - 1;
+		var char:Character = opponentCharacters[index];
+		return char != null ? char : dad;
+	}
+
+	/** Picks the active BF/opponent for a chart section and refreshes HUD icons/colors/visibility. */
+	public function applyActiveCharactersForSection(sectionIndex:Int):Void
+	{
+		if (playerCharacters == null || playerCharacters.length < 1 || opponentCharacters == null || opponentCharacters.length < 1)
+			return;
+		if (SONG == null || SONG.notes == null)
+			return;
+		if (sectionIndex < 0) sectionIndex = 0;
+		var section:SwagSection = (sectionIndex < SONG.notes.length) ? SONG.notes[sectionIndex] : null;
+		var playerIdx:Int = Song.getSectionPlayerIndex(section, playerCharacters.length);
+		var opponentIdx:Int = Song.getSectionOpponentIndex(section, opponentCharacters.length);
+		var newPlayer:Character = playerCharacters[playerIdx];
+		var newOpponent:Character = opponentCharacters[opponentIdx];
+		if (newPlayer == null) newPlayer = boyfriend;
+		if (newOpponent == null) newOpponent = dad;
+		var changed:Bool = (newPlayer != boyfriend || newOpponent != dad);
+		activePlayerIndex = playerIdx;
+		activeOpponentIndex = opponentIdx;
+		boyfriend = newPlayer;
+		dad = newOpponent;
+		updateCharacterVisibility();
+
+		if (changed && boyfriend != null && dad != null)
+		{
+			if (iconP1 != null)
+				iconP1.changeIcon(boyfriend.healthIcon);
+			if (iconP2 != null)
+				iconP2.changeIcon(dad.healthIcon);
+			if (healthBar != null)
+				reloadHealthBarColors();
+			setOnScripts('boyfriendName', boyfriend.curCharacter);
+			setOnScripts('dadName', dad.curCharacter);
+		}
+	}
+
+	private function hasKBChartEvents():Bool
+	{
+		if (SONG == null || SONG.events == null)
+			return false;
+		for (ev in SONG.events)
+		{
+			if (ev == null || ev.length < 2 || ev[1] == null || !Std.isOfType(ev[1], Array))
+				continue;
+			for (sub in (cast ev[1] : Array<Dynamic>))
+			{
+				if (sub != null && sub.length > 0 && sub[0] != null && Std.string(sub[0]).indexOf('KB_') == 0)
+					return true;
+			}
+		}
+		return false;
+	}
+
+	/** True when the mobile ARROWS hitbox layout is active (solid 4-lane special layout). */
+	private function isHitboxArrowMode():Bool
+	{
+		#if TOUCH_CONTROLS_ALLOWED
+		return totalColumns <= 4 && ClientPrefs.data.extraHints == "ARROWS" && ClientPrefs.data.middleScroll
+			&& !((ClientPrefs.data.kbDodge || ClientPrefs.data.kbDodge2) && hasKBChartEvents());
+		#else
+		return false;
+		#end
+	}
 
 	function startCharacterPos(char:Character, ?gfCheck:Bool = false)
 	{
@@ -1670,11 +1841,18 @@ class PlayState extends MusicBeatState
 				list.push(note);
 		}
 		var daBpm:Float = Conductor.bpm;
+		var playerCount:Int = playerCharacters.length > 0 ? playerCharacters.length : 1;
+		var opponentCount:Int = opponentCharacters.length > 0 ? opponentCharacters.length : 1;
+		var middleLaneSplit:Int = Std.int(totalColumns / 2);
+		if (middleLaneSplit < 1) middleLaneSplit = 1;
 
 		for (section in sectionsData)
 		{
 			if (section.changeBPM != null && section.changeBPM && section.bpm != null && daBpm != section.bpm)
 				daBpm = section.bpm;
+
+			var sectionPlayerIdx:Int = Song.getSectionPlayerIndex(section, playerCount);
+			var sectionOpponentIdx:Int = Song.getSectionOpponentIndex(section, opponentCount);
 
 			for (i in 0...section.sectionNotes.length)
 			{
@@ -1710,6 +1888,7 @@ class PlayState extends MusicBeatState
 				swagNote.gfNote = (section.gfSection && gottaHitNote == section.mustHitSection);
 				swagNote.animSuffix = isAlt ? "-alt" : "";
 				swagNote.mustPress = gottaHitNote;
+				swagNote.charIndex = gottaHitNote ? sectionPlayerIdx : sectionOpponentIdx;
 				swagNote.sustainLength = holdLength;
 				swagNote.noteType = noteType;
 
@@ -1728,6 +1907,7 @@ class PlayState extends MusicBeatState
 						var sustainNote:Note = new Note(spawnTime + (curStepCrochet * susNote), noteColumn, oldNote, true);
 						sustainNote.animSuffix = swagNote.animSuffix;
 						sustainNote.mustPress = swagNote.mustPress;
+						sustainNote.charIndex = swagNote.charIndex;
 						sustainNote.gfNote = swagNote.gfNote;
 						sustainNote.noteType = swagNote.noteType;
 						sustainNote.scrollFactor.set();
@@ -1755,25 +1935,29 @@ class PlayState extends MusicBeatState
 							oldNote.resizeByRatio(curStepCrochet / Conductor.stepCrochet);
 						}
 
-						if (sustainNote.mustPress)
+						if (ClientPrefs.data.middleScroll && totalColumns > 4)
+							sustainNote.x = sustainNote.mustPress ? getMiddleScrollPlayerX(noteColumn, totalColumns) : getMiddleScrollOpponentX(noteColumn, totalColumns);
+						else if (sustainNote.mustPress)
 							sustainNote.x += FlxG.width / 2; // general offset
 						else if (ClientPrefs.data.middleScroll)
 						{
 							sustainNote.x += 310;
-							if (noteColumn > 1) // Up and Right
+							if (noteColumn >= middleLaneSplit) // Right half of the lane group
 								sustainNote.x += FlxG.width / 2 + 25;
 						}
 					}
 				}
 
-				if (swagNote.mustPress)
+				if (ClientPrefs.data.middleScroll && totalColumns > 4)
+					swagNote.x = swagNote.mustPress ? getMiddleScrollPlayerX(noteColumn, totalColumns) : getMiddleScrollOpponentX(noteColumn, totalColumns);
+				else if (swagNote.mustPress)
 				{
 					swagNote.x += FlxG.width / 2; // general offset
 				}
 				else if (ClientPrefs.data.middleScroll)
 				{
 					swagNote.x += 310;
-					if (noteColumn > 1) // Up and Right
+					if (noteColumn >= middleLaneSplit) // Right half of the lane group
 					{
 						swagNote.x += FlxG.width / 2 + 25;
 					}
@@ -1874,22 +2058,34 @@ class PlayState extends MusicBeatState
 
 	public var skipArrowStartTween:Bool = false; // for lua
 
+	/** Center X for player strums/notes when middleScroll is on and the chart has 5+ keys. */
+	public static function getMiddleScrollPlayerX(noteColumn:Int, keyCount:Int):Float
+	{
+		return (FlxG.width - Note.swagWidth * keyCount) / 2 + Note.swagWidth * noteColumn;
+	}
+
+	/** Edge-anchored X for opponent strums/notes when middleScroll is on and the chart has 5+ keys. */
+	public static function getMiddleScrollOpponentX(noteColumn:Int, keyCount:Int):Float
+	{
+		final margin:Float = 20;
+		final split:Int = Std.int(keyCount / 2);
+		if (noteColumn < split)
+			return margin + Note.swagWidth * noteColumn;
+		final rightCount:Int = keyCount - split;
+		return FlxG.width - margin - Note.swagWidth * rightCount + Note.swagWidth * (noteColumn - split);
+	}
+
 	private function generateStaticArrows(player:Int):Void
 	{
 		var strumLineX:Float = ClientPrefs.data.middleScroll ? STRUM_X_MIDDLESCROLL : STRUM_X;
 		var strumLineY:Float = ClientPrefs.data.downScroll ? (FlxG.height - 150) : 50;
 		var playerStrumLineY = strumLineY;
 
-		#if TOUCH_CONTROLS_ALLOWED
-		final isHitboxArrowMode = ClientPrefs.data.extraHints == "ARROWS" && ClientPrefs.data.middleScroll
-			&& !((ClientPrefs.data.kbDodge || ClientPrefs.data.kbDodge2) && KBDodge.chartHasKBEvents());
-		if(isHitboxArrowMode && ClientPrefs.data.downScroll) playerStrumLineY -= 50;
-		Note.swagWidth = 160 * (isHitboxArrowMode ? 0.8 : 0.7);
-		#else
-		final isHitboxArrowMode = false;
-		#end
+			final hitboxArrowMode:Bool = isHitboxArrowMode();
+		if(hitboxArrowMode && ClientPrefs.data.downScroll) playerStrumLineY -= 50;
+		final middleLaneSplit:Int = Std.int(totalColumns / 2);
 
-		for (i in 0...4)
+		for (i in 0...totalColumns)
 		{
 		// FlxG.log.add(i);
 		var targetAlpha:Float = 1;
@@ -1914,7 +2110,7 @@ class PlayState extends MusicBeatState
 
 		if (player == 1)
 		{
-			if (isHitboxArrowMode)
+			if (hitboxArrowMode)
 			{
 				var playerArrowScale = isPixelStage? 1.2*daPixelZoom : 0.8;
 				final ARROW_SPREAD = 30;
@@ -1936,14 +2132,14 @@ class PlayState extends MusicBeatState
 			if (ClientPrefs.data.middleScroll)
 			{
 				babyArrow.x += 310;
-				if (i > 1)
-				{ // Up and Right
+				if (i >= middleLaneSplit)
+				{ // Right half of the lane group
 					babyArrow.x = FlxG.width - 310 - 168 - 100;
-					if(isHitboxArrowMode)
+					if(hitboxArrowMode)
 						babyArrow.x += 40;
 					// babyArrow.x += FlxG.width / 2 + 25;
 				}
-				else if(isHitboxArrowMode)
+				else if(hitboxArrowMode)
 					babyArrow.x -= 90;
 			}
 			opponentStrums.add(babyArrow);
@@ -1951,6 +2147,13 @@ class PlayState extends MusicBeatState
 
 		strumLineNotes.add(babyArrow);
 		babyArrow.playerPosition();
+		if (ClientPrefs.data.middleScroll && totalColumns > 4)
+		{
+			if (player == 1)
+				babyArrow.x = getMiddleScrollPlayerX(i, totalColumns);
+			else
+				babyArrow.x = getMiddleScrollOpponentX(i, totalColumns);
+		}
 	}
 }
 
@@ -2758,10 +2961,18 @@ public function triggerEvent(eventName:String, value1:String, value2:String, str
 						}
 
 						var lastAlpha:Float = boyfriend.alpha;
+						var oldBoyfriend:Character = boyfriend;
 						boyfriend.shader = null; // ? remove the shader
-						boyfriend.alpha = 0.00001;
 						boyfriend = boyfriendMap.get(value2);
+						// Replace the active slot so future sections referencing it keep the new character.
+						if (activePlayerIndex >= 0 && activePlayerIndex < playerCharacters.length)
+							playerCharacters[activePlayerIndex] = boyfriend;
+						if (activePlayerIndex >= 0 && activePlayerIndex < playerNames.length)
+							playerNames[activePlayerIndex] = boyfriend.curCharacter;
+						if (oldBoyfriend != null && oldBoyfriend != boyfriend)
+							oldBoyfriend.visible = false;
 						boyfriend.alpha = lastAlpha;
+						updateCharacterVisibility();
 						iconP1.changeIcon(boyfriend.healthIcon);
 					}
 					setOnScripts('boyfriendName', boyfriend.curCharacter);
@@ -2774,23 +2985,18 @@ public function triggerEvent(eventName:String, value1:String, value2:String, str
 							addCharacterToList(value2, charType);
 						}
 
-						var wasGf:Bool = dad.curCharacter.startsWith('gf-') || dad.curCharacter == 'gf';
 						var lastAlpha:Float = dad.alpha;
+						var oldDad:Character = dad;
 						dad.shader = null; // ? remove the shader
-						dad.alpha = 0.00001;
 						dad = dadMap.get(value2);
-						if (!dad.curCharacter.startsWith('gf-') && dad.curCharacter != 'gf')
-						{
-							if (wasGf && gf != null)
-							{
-								gf.visible = true;
-							}
-						}
-						else if (gf != null)
-						{
-							gf.visible = false;
-						}
+						if (activeOpponentIndex >= 0 && activeOpponentIndex < opponentCharacters.length)
+							opponentCharacters[activeOpponentIndex] = dad;
+						if (activeOpponentIndex >= 0 && activeOpponentIndex < opponentNames.length)
+							opponentNames[activeOpponentIndex] = dad.curCharacter;
+						if (oldDad != null && oldDad != dad)
+							oldDad.visible = false;
 						dad.alpha = lastAlpha;
+						updateCharacterVisibility();
 						iconP2.changeIcon(dad.healthIcon);
 					}
 					setOnScripts('dadName', dad.curCharacter);
@@ -2894,6 +3100,9 @@ public function moveCameraSection(?sec:Null<Int>):Void
 
 	if (SONG.notes[sec] == null)
 		return;
+
+	// Switch the active BF/opponent for this section before aiming the camera.
+	applyActiveCharactersForSection(sec);
 
 	if (gf != null && SONG.notes[sec].gfSection)
 	{
@@ -3729,9 +3938,26 @@ public static function getKeyFromEvent(arr:Array<String>, key:FlxKey):Int
 }
 
 #if TOUCH_CONTROLS_ALLOWED
+private function getMobileButtonLane(button:TouchButton):Int
+{
+	if (button == null || button.IDs == null || button.IDs.length < 1)
+		return -1;
+	var inputId:MobileInputID = button.IDs[0];
+	if (inputId.toString().startsWith('HITBOX') && button.IDs.length > 1)
+		inputId = button.IDs[1];
+	// NOTE_LEFT..NOTE_RIGHT / NOTE_5..NOTE_18 map to playable lane indices 0..17.
+	var lane:Int = MobileInputID.toNoteLane(inputId);
+	if (lane >= 0)
+		return lane;
+	var raw:Int = inputId;
+	return raw;
+}
+
 private function onHintPress(button:TouchButton):Void
 {
-	var buttonCode:Int = (button.IDs[0].toString().startsWith('HITBOX')) ? button.IDs[1] : button.IDs[0];
+	var buttonCode:Int = getMobileButtonLane(button);
+	if (buttonCode < 0)
+		return;
 	callOnScripts('onHintPressPre', [buttonCode]);
 	if (button.justPressed)
 		keyPressed(buttonCode);
@@ -3740,7 +3966,9 @@ private function onHintPress(button:TouchButton):Void
 
 private function onHintRelease(button:TouchButton):Void
 {
-	var buttonCode:Int = (button.IDs[0].toString().startsWith('HITBOX')) ? button.IDs[1] : button.IDs[0];
+	var buttonCode:Int = getMobileButtonLane(button);
+	if (buttonCode < 0)
+		return;
 	callOnScripts('onHintReleasePre', [buttonCode]);
 	if (buttonCode > -1)
 		keyReleased(buttonCode);
@@ -3938,10 +4166,14 @@ function noteMissCommon(direction:Int, note:Note = null)
 	totalPlayed++;
 	RecalculateRating(true);
 
-	// play character anims
-	var char:Character = boyfriend;
+	// play character anims (use the character assigned to the missed note/section)
+	var char:Character;
 	if ((note != null && note.gfNote) || (SONG.notes[curSection] != null && SONG.notes[curSection].gfSection))
 		char = gf;
+	else if (note != null)
+		char = getPlayerCharacterForIndex(note.charIndex);
+	else
+		char = boyfriend;
 
 	if (char != null && (note == null || !note.noMissAnimation) && char.hasMissAnimations)
 	{
@@ -3949,7 +4181,8 @@ function noteMissCommon(direction:Int, note:Note = null)
 		if (note != null)
 			postfix = note.animSuffix;
 
-		var animToPlay:String = singAnimations[Std.int(Math.abs(Math.min(singAnimations.length - 1, direction)))] + 'miss' + postfix;
+		var visualDir:Int = Note.getVisualIndex(direction);
+		var animToPlay:String = singAnimations[Std.int(Math.abs(Math.min(singAnimations.length - 1, visualDir)))] + 'miss' + postfix;
 		char.playAnim(animToPlay, true);
 
 		if (char != gf && lastCombo > 5 && gf != null && gf.hasAnimation('sad'))
@@ -3980,18 +4213,18 @@ function opponentNoteHit(note:Note):Void
 	if (songName != 'tutorial')
 		camZooming = true;
 
-	if (note.noteType == 'Hey!' && dad.hasAnimation('hey'))
+	var noteChar:Character = note.gfNote ? gf : getOpponentCharacterForIndex(note.charIndex);
+	if (note.noteType == 'Hey!' && noteChar != null && noteChar.hasAnimation('hey'))
 	{
-		dad.playAnim('hey', true);
-		dad.specialAnim = true;
-		dad.heyTimer = 0.6;
+		noteChar.playAnim('hey', true);
+		noteChar.specialAnim = true;
+		noteChar.heyTimer = 0.6;
 	}
 	else if (!note.noAnimation)
 	{
-		var char:Character = dad;
-		var animToPlay:String = singAnimations[Std.int(Math.abs(Math.min(singAnimations.length - 1, note.noteData)))] + note.animSuffix;
-		if (note.gfNote)
-			char = gf;
+		var char:Character = noteChar;
+		var visualDir:Int = Note.getVisualIndex(note.noteData);
+		var animToPlay:String = singAnimations[Std.int(Math.abs(Math.min(singAnimations.length - 1, visualDir)))] + note.animSuffix;
 
 		if (char != null)
 		{
@@ -4013,7 +4246,7 @@ function opponentNoteHit(note:Note):Void
 
 	if (opponentVocals.length <= 0)
 		vocals.volume = 1;
-	strumPlayAnim(true, Std.int(Math.abs(note.noteData)), Conductor.stepCrochet * 1.25 / 1000 / playbackRate);
+	strumPlayAnim(true, note.noteData, Conductor.stepCrochet * 1.25 / 1000 / playbackRate);
 	note.hitByOpponent = true;
 
 	stagesFunc(function(stage:BaseStage) stage.opponentNoteHit(note));
@@ -4059,15 +4292,13 @@ public function goodNoteHit(note:Note):Void
 	{
 		if (!note.noAnimation)
 		{
-			var animToPlay:String = singAnimations[Std.int(Math.abs(Math.min(singAnimations.length - 1, note.noteData)))] + note.animSuffix;
+			var visualDir:Int = Note.getVisualIndex(note.noteData);
+			var animToPlay:String = singAnimations[Std.int(Math.abs(Math.min(singAnimations.length - 1, visualDir)))] + note.animSuffix;
 
-			var char:Character = boyfriend;
+			var char:Character = note.gfNote ? gf : getPlayerCharacterForIndex(note.charIndex);
 			var animCheck:String = 'hey';
 			if (note.gfNote)
-			{
-				char = gf;
 				animCheck = 'cheer';
-			}
 
 			// Las notas no pisan el esquive, aunque aparezcan después de empezarlo
 			var kbBusy:Bool = !note.gfNote && ((kbDodge != null && kbDodge.dodging) || (kbDodge2 != null && kbDodge2.dodging));
@@ -4111,7 +4342,7 @@ public function goodNoteHit(note:Note):Void
 			}
 		}
 		else
-			strumPlayAnim(false, Std.int(Math.abs(note.noteData)), Conductor.stepCrochet * 1.25 / 1000 / playbackRate);
+			strumPlayAnim(false, note.noteData, Conductor.stepCrochet * 1.25 / 1000 / playbackRate);
 		vocals.volume = 1;
 
 		if (!note.isSustainNote)
@@ -4142,10 +4373,11 @@ public function goodNoteHit(note:Note):Void
 			switch (note.noteType)
 			{
 				case 'Hurt Note':
-					if (boyfriend.hasAnimation('hurt'))
+					var hurtChar:Character = getPlayerCharacterForIndex(note.charIndex);
+					if (hurtChar != null && hurtChar.hasAnimation('hurt'))
 					{
-						boyfriend.playAnim('hurt', true);
-						boyfriend.specialAnim = true;
+						hurtChar.playAnim('hurt', true);
+						hurtChar.specialAnim = true;
 					}
 			}
 		}
@@ -4257,6 +4489,7 @@ override function destroy()
 	FlxG.animationTimeScale = 1;
 
 	Note.globalRgbShaders = [];
+	Note.resetMetrics();
 	backend.NoteTypesConfig.clearNoteTypesData();
 
 	NoteSplash.configs.clear();
@@ -4322,27 +4555,45 @@ public function characterBopper(beat:Int):Void
 		&& !gf.getAnimationName().startsWith('sing')
 		&& !gf.stunned)
 		gf.dance();
-	if (boyfriend != null
-		&& beat % boyfriend.danceEveryNumBeats == 0
-		&& !boyfriend.getAnimationName().startsWith('sing')
-		&& !boyfriend.stunned)
-		boyfriend.dance();
-	if (dad != null && beat % dad.danceEveryNumBeats == 0 && !dad.getAnimationName().startsWith('sing') && !dad.stunned)
-		dad.dance();
+
+	// Every character in the chart idles independently (hidden ones skip to save work).
+	for (i in 0...playerCharacters.length)
+	{
+		var char:Character = playerCharacters[i];
+		if (char == null || !char.visible || !char.exists || char == gf) continue;
+		if (i > 0 && playerCharacters.indexOf(char) != i) continue;
+		if (beat % char.danceEveryNumBeats == 0 && !char.getAnimationName().startsWith('sing') && !char.stunned)
+			char.dance();
+	}
+	for (i in 0...opponentCharacters.length)
+	{
+		var char:Character = opponentCharacters[i];
+		if (char == null || !char.visible || !char.exists || char == gf) continue;
+		if (i > 0 && opponentCharacters.indexOf(char) != i) continue;
+		if (beat % char.danceEveryNumBeats == 0 && !char.getAnimationName().startsWith('sing') && !char.stunned)
+			char.dance();
+	}
 }
 
 public function playerDance():Void
 {
-	var anim:String = boyfriend.getAnimationName();
-	if (boyfriend.holdTimer > Conductor.stepCrochet * (0.0011 #if FLX_PITCH / FlxG.sound.music.pitch #end) * boyfriend.singDuration
-		&& anim.startsWith('sing') && !anim.endsWith('miss'))
-		boyfriend.dance();
+	var holdThreshold:Float = Conductor.stepCrochet * (0.0011 #if FLX_PITCH / FlxG.sound.music.pitch #end);
+	for (i in 0...playerCharacters.length)
+	{
+		var char:Character = playerCharacters[i];
+		if (char == null || !char.visible || !char.exists) continue;
+		if (i > 0 && playerCharacters.indexOf(char) != i) continue;
+		var anim:String = char.getAnimationName();
+		if (char.holdTimer > holdThreshold * char.singDuration && anim.startsWith('sing') && !anim.endsWith('miss'))
+			char.dance();
+	}
 }
 
 override function sectionHit()
 {
 	if (SONG.notes[curSection] != null)
 	{
+		applyActiveCharactersForSection(curSection);
 		if (generatedMusic && !endingSong && !isCameraOnForcedPos)
 			moveCameraSection();
 

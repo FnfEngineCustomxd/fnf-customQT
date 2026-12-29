@@ -66,6 +66,41 @@ enum abstract MobileInputID(Int) from Int to Int
 	// Extra Buttons
 	var EXTRA_1 = 42;
 	var EXTRA_2 = 43;
+	// Extra Note lanes (5K+ charts). Kept after the base buttons so old IDs stay stable.
+	var NOTE_5 = 44;
+	var NOTE_6 = 45;
+	var NOTE_7 = 46;
+	var NOTE_8 = 47;
+	var NOTE_9 = 48;
+	var NOTE_10 = 49;
+	var NOTE_11 = 50;
+	var NOTE_12 = 51;
+	var NOTE_13 = 52;
+	var NOTE_14 = 53;
+	var NOTE_15 = 54;
+	var NOTE_16 = 55;
+	var NOTE_17 = 56;
+	var NOTE_18 = 57;
+
+	/** Converts a note MobileInputID to its lane index (0..17), or -1 if not a note input. */
+	public static function toNoteLane(id:MobileInputID):Int
+	{
+		var value:Int = id;
+		if (value >= 0 && value <= 3) return value;
+		final firstExtra:Int = NOTE_5;
+		final lastExtra:Int = NOTE_18;
+		if (value >= firstExtra && value <= lastExtra) return 4 + (value - firstExtra);
+		return -1;
+	}
+
+	/** Returns the MobileInputID for a note lane index (0..17), or NONE if invalid. */
+	public static function fromNoteLane(lane:Int):MobileInputID
+	{
+		if (lane >= 0 && lane <= 3) return cast lane;
+		final firstExtra:Int = NOTE_5;
+		if (lane >= 4 && lane <= 17) return cast (firstExtra + (lane - 4));
+		return NONE;
+	}
 
 	@:from
 	public static inline function fromString(s:String)

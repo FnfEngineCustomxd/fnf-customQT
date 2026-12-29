@@ -212,8 +212,12 @@ class NoteSplash extends FlxSprite
 		if (note != null)
 			noteData = note.noteData;
 
+		// Multi-key charts can use lanes 0..17; splashes always use the 4 base visuals.
+		var baseNoteData:Int = Note.getVisualIndex(noteData);
 		if (randomize && maxAnims > 1)
-			noteData = noteData % Note.colArray.length + (FlxG.random.int(0, maxAnims - 1) * Note.colArray.length);
+			noteData = baseNoteData + (FlxG.random.int(0, maxAnims - 1) * Note.colArray.length);
+		else
+			noteData = baseNoteData;
 
 		this.noteData = noteData;
 		var anim:String = playDefaultAnim();
@@ -221,7 +225,7 @@ class NoteSplash extends FlxSprite
 		var tempShader:RGBPalette = null;
 		if (config.allowRGB)
 		{
-			Note.initializeGlobalRGBShader(noteData % Note.colArray.length);
+			Note.initializeGlobalRGBShader(baseNoteData);
 			if (inEditor || (note == null || note.noteSplashData.useRGBShader) && (PlayState.SONG == null || !PlayState.SONG.disableNoteRGB))
 			{
 				tempShader = new RGBPalette();
@@ -235,15 +239,16 @@ class NoteSplash extends FlxSprite
 						{
 							if (i > 2) break;
 
-							var arr:Array<FlxColor> = ClientPrefs.data.arrowRGB[noteData % Note.colArray.length];
-							if (PlayState.isPixelStage) arr = ClientPrefs.data.arrowRGBPixel[noteData % Note.colArray.length];
-
+							var arr:Array<FlxColor> = ClientPrefs.getArrowRGB(baseNoteData, PlayState.isPixelStage);
 							var rgb = colors[i];
 							if (rgb == null)
 							{
-								if (i == 0) tempShader.r = arr[0];
-								else if (i == 1) tempShader.g = arr[1];
-								else if (i == 2) tempShader.b = arr[2];
+								if (arr != null)
+								{
+									if (i == 0) tempShader.r = arr[0];
+									else if (i == 1) tempShader.g = arr[1];
+									else if (i == 2) tempShader.b = arr[2];
+								}
 								continue;
 							}
 
@@ -251,17 +256,20 @@ class NoteSplash extends FlxSprite
 							var g:Null<Int> = rgb.g;
 							var b:Null<Int> = rgb.b;
 
-							if (r == null || Math.isNaN(r) || r < 0) r = arr[0];
-							if (g == null || Math.isNaN(g) || g < 0) g = arr[1];
-							if (b == null || Math.isNaN(b) || b < 0) b = arr[2];
+							if (arr != null)
+							{
+								if (r == null || Math.isNaN(r) || r < 0) r = arr[0];
+								if (g == null || Math.isNaN(g) || g < 0) g = arr[1];
+								if (b == null || Math.isNaN(b) || b < 0) b = arr[2];
+							}
 
-							var color:FlxColor = FlxColor.fromRGB(r, g, b);
+							var color:FlxColor = FlxColor.fromRGB(r != null ? r : 0, g != null ? g : 0, b != null ? b : 0);
 							if (i == 0) tempShader.r = color;
 							else if (i == 1) tempShader.g = color;
 							else if (i == 2) tempShader.b = color;
 						}
 					}
-					else tempShader.copyValues(Note.globalRgbShaders[noteData % Note.colArray.length]);
+					else tempShader.copyValues(Note.globalRgbShaders[baseNoteData]);
 
 					if (note != null)
 					{
@@ -270,7 +278,7 @@ class NoteSplash extends FlxSprite
 						if (note.noteSplashData.b != -1) tempShader.b = note.noteSplashData.b;
 					}
 				}
-				else tempShader.copyValues(Note.globalRgbShaders[noteData % Note.colArray.length]);
+				else tempShader.copyValues(Note.globalRgbShaders[baseNoteData]);
 			}
 		}
 		rgbShader.copyValues(tempShader);
