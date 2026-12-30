@@ -252,6 +252,9 @@ class KBEffects
 		#if (!flash && sys)
 		if (shader == null && shaderV2 == null)
 			return;
+		// PERF: sin efecto activo ni residual no hay nada que actualizar
+		if (!active && amount <= 0 && glitch <= 0 && warm <= 0)
+			return;
 		time = (time + elapsed) % 60;
 		amount = Math.max(0, amount - 1.6 * elapsed);
 		glitch = Math.max(0, glitch - 2.5 * elapsed);
@@ -263,15 +266,20 @@ class KBEffects
 			warm--;
 		if (wanted)
 		{
-			for (s in [shader, shaderV2])
-				if (s != null)
-				{
-					s.setFloat('amount', amount);
-					s.setFloat('glitch', glitch);
-					s.setFloat('time', time);
-				}
+			// PERF: sin alojar el array [shader, shaderV2] en cada frame
+			if (shader != null)
+			{
+				shader.setFloat('amount', amount);
+				shader.setFloat('glitch', glitch);
+				shader.setFloat('time', time);
+			}
 			if (shaderV2 != null)
+			{
+				shaderV2.setFloat('amount', amount);
+				shaderV2.setFloat('glitch', glitch);
+				shaderV2.setFloat('time', time);
 				shaderV2.setFloat('wave', wave);
+			}
 		}
 		if (wanted != active)
 			toggle(wanted);

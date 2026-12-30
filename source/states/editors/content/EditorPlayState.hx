@@ -12,6 +12,7 @@ import flixel.util.FlxSort;
 import flixel.util.FlxStringUtil;
 import flixel.animation.FlxAnimationController;
 import flixel.input.keyboard.FlxKey;
+import flixel.graphics.FlxGraphic;
 import openfl.events.KeyboardEvent;
 
 class EditorPlayState extends MusicBeatSubstate
@@ -319,6 +320,10 @@ class EditorPlayState extends MusicBeatSubstate
 		FlxG.stage.removeEventListener(KeyboardEvent.KEY_DOWN, onKeyPress);
 		FlxG.stage.removeEventListener(KeyboardEvent.KEY_UP, onKeyRelease);
 		FlxG.mouse.visible = true;
+		// Seguridad: cancela los tweens de los carteles que sigan vivos
+		for (spr in popupPool)
+			if (spr != null)
+				FlxTween.cancelTweensOf(spr);
 		Note.resetMetrics();
 		NoteSplash.configs.clear();
 		FlxG.sound.list.remove(inst);
@@ -572,6 +577,12 @@ class EditorPlayState extends MusicBeatSubstate
 		unspawnNotes = [];
 		unspawnHead = 0;
 
+		// Los carteles en pantalla se devuelven al pool: cancela sus tweens para
+		// que ningun onComplete suelte sobre el grupo ya cerrado
+		for (spr in popupPool)
+			if (spr != null && spr.exists)
+				releasePopup(spr);
+
 		inst.pause();
 		vocals.pause();
 		opponentVocals.pause();
@@ -583,6 +594,38 @@ class EditorPlayState extends MusicBeatSubstate
 		close();
 	}
 	
+	// PERF: caché de gráficos de los carteles del playtest (igual que PlayState):
+	// Paths.image concatena strings y busca en mapas en cada llamada.
+	var popupUiKey:String = null;
+	var popupPrefix:String = '';
+	var popupPostfix:String = '';
+	var popupRatingGfx:Map<String, FlxGraphic> = new Map();
+	var popupComboGfx:FlxGraphic = null;
+	var popupNumGfx:Array<FlxGraphic> = [for (i in 0...10) null];
+	var popupDigitBuf:Array<Int> = [0, 0, 0, 0];
+
+	function popupRating(image:String):FlxGraphic
+	{
+		var gfx:FlxGraphic = popupRatingGfx.get(image);
+		if (gfx == null)
+		{
+			gfx = Paths.image(popupPrefix + image + popupPostfix);
+			popupRatingGfx.set(image, gfx);
+		}
+		return gfx;
+	}
+
+	function popupNum(digit:Int):FlxGraphic
+	{
+		var gfx:FlxGraphic = popupNumGfx[digit];
+		if (gfx == null)
+		{
+			gfx = Paths.image(popupPrefix + 'num' + digit + popupPostfix);
+			popupNumGfx[digit] = gfx;
+		}
+		return gfx;
+	}
+
 	private function cachePopUpScore()
 	{
 		var uiPrefix:String = '';
@@ -599,6 +642,36 @@ class EditorPlayState extends MusicBeatSubstate
 			Paths.image(uiPrefix + 'num' + i + uiPostfix);
 	}
 
+	// PERF: los carteles se reutilizan (igual que PlayState); crear sprites nuevos
+	// en cada acierto y dejarlos en comboGroup hacia crecer el grupo sin limite.
+	var popupPool:Array<FlxSprite> = [];
+
+	function getPopup():FlxSprite
+	{
+		for (spr in popupPool)
+			if (!spr.exists)
+			{
+				spr.revive();
+				spr.setPosition();
+				spr.velocity.set();
+				spr.acceleration.set();
+				spr.scale.set(1, 1);
+				spr.alpha = 1;
+				spr.visible = true;
+				return spr;
+			}
+		var spr:FlxSprite = new FlxSprite();
+		popupPool.push(spr);
+		return spr;
+	}
+
+	function releasePopup(spr:FlxSprite):Void
+	{
+		FlxTween.cancelTweensOf(spr);
+		comboGroup.remove(spr, true);
+		spr.kill();
+	}
+
 	private function popUpScore(note:Note = null):Void
 	{
 		var noteDiff:Float = Math.abs(note.strumTime - Conductor.songPosition + ClientPrefs.data.ratingOffset);
@@ -610,13 +683,12 @@ class EditorPlayState extends MusicBeatSubstate
 			{
 				if(spr == null) continue;
 
-				comboGroup.remove(spr);
-				spr.destroy();
+				releasePopup(spr);
 			}
 		}
 
 		var placement:Float = FlxG.width * 0.35;
-		var rating:FlxSprite = new FlxSprite();
+		var rating:FlxSprite = getPopup();
 		var score:Int = 350;
 
 		//tryna do MS based judgment due to popular demand
@@ -644,7 +716,20 @@ class EditorPlayState extends MusicBeatSubstate
 			antialias = !PlayState.isPixelStage;
 		}
 
-		rating.loadGraphic(Paths.image(uiPrefix + daRating.image + uiPostfix));
+		// PERF: resetea la caché solo cuando cambia el skin del HUD
+		var uiKey:String = uiPrefix + uiPostfix;
+		if (uiKey != popupUiKey)
+		{
+			popupUiKey = uiKey;
+			popupPrefix = uiPrefix;
+			popupPostfix = uiPostfix;
+			popupRatingGfx.clear();
+			popupComboGfx = null;
+			for (i in 0...popupNumGfx.length)
+				popupNumGfx[i] = null;
+		}
+
+		rating.loadGraphic(popupRating(daRating.image));
 		rating.screenCenter();
 		rating.x = placement - 40;
 		rating.y -= 60;
@@ -656,7 +741,9 @@ class EditorPlayState extends MusicBeatSubstate
 		rating.y -= ClientPrefs.data.comboOffset[1];
 		rating.antialiasing = antialias;
 
-		var comboSpr:FlxSprite = new FlxSprite().loadGraphic(Paths.image(uiPrefix + 'combo' + uiPostfix));
+		if (popupComboGfx == null)
+			popupComboGfx = Paths.image(popupPrefix + 'combo' + popupPostfix);
+		var comboSpr:FlxSprite = getPopup().loadGraphic(popupComboGfx);
 		comboSpr.screenCenter();
 		comboSpr.x = placement;
 		comboSpr.acceleration.y = FlxG.random.int(200, 300) * playbackRate * playbackRate;
@@ -688,10 +775,16 @@ class EditorPlayState extends MusicBeatSubstate
 		if (showCombo)
 			comboGroup.add(comboSpr);
 
-		var separatedScore:String = Std.string(combo).lpad('0', 3);
-		for (i in 0...separatedScore.length)
+		// PERF: dígitos con aritmética entera (sin Std.string/lpad/charAt/parseInt por número)
+		var comboVal:Int = combo > 9999 ? 9999 : combo;
+		var digitCount:Int = comboVal >= 1000 ? 4 : 3;
+		popupDigitBuf[0] = Std.int(comboVal / 1000) % 10;
+		popupDigitBuf[1] = Std.int(comboVal / 100) % 10;
+		popupDigitBuf[2] = Std.int(comboVal / 10) % 10;
+		popupDigitBuf[3] = comboVal % 10;
+		for (i in 0...digitCount)
 		{
-			var numScore:FlxSprite = new FlxSprite().loadGraphic(Paths.image(uiPrefix + 'num' + Std.parseInt(separatedScore.charAt(i)) + uiPostfix));
+			var numScore:FlxSprite = getPopup().loadGraphic(popupNum(popupDigitBuf[i]));
 			numScore.screenCenter();
 			numScore.x = placement + (43 * daLoop) - 90 + ClientPrefs.data.comboOffset[2];
 			numScore.y += 80 - ClientPrefs.data.comboOffset[3];
@@ -713,7 +806,7 @@ class EditorPlayState extends MusicBeatSubstate
 			FlxTween.tween(numScore, {alpha: 0}, 0.2 / playbackRate, {
 				onComplete: function(tween:FlxTween)
 				{
-					numScore.destroy();
+					releasePopup(numScore);
 				},
 				startDelay: Conductor.crochet * 0.002 / playbackRate
 			});
@@ -723,14 +816,17 @@ class EditorPlayState extends MusicBeatSubstate
 		}
 		comboSpr.x = xThing + 50;
 		FlxTween.tween(rating, {alpha: 0}, 0.2 / playbackRate, {
+			onComplete: function(tween:FlxTween)
+			{
+				releasePopup(rating);
+			},
 			startDelay: Conductor.crochet * 0.001 / playbackRate
 		});
 
 		FlxTween.tween(comboSpr, {alpha: 0}, 0.2 / playbackRate, {
 			onComplete: function(tween:FlxTween)
 			{
-				comboSpr.destroy();
-				rating.destroy();
+				releasePopup(comboSpr);
 			},
 			startDelay: Conductor.crochet * 0.002 / playbackRate
 		});

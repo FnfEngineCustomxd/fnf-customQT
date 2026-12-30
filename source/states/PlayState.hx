@@ -21,6 +21,7 @@ import flixel.util.FlxSort;
 import flixel.util.FlxStringUtil;
 import flixel.util.FlxSave;
 import flixel.input.keyboard.FlxKey;
+import flixel.graphics.FlxGraphic;
 import openfl.events.KeyboardEvent;
 import mikolka.funkin.Scoring;
 import mikolka.vslice.results.Tallies;
@@ -422,6 +423,8 @@ class PlayState extends MusicBeatState
 
 		GameOverSubstate.resetVariables();
 		songName = Paths.formatToSongPath(SONG.song);
+		// PERF: evita comparar el nombre completo de la cancion en cada nota del rival
+		isTutorialSong = (songName == 'tutorial');
 		if (SONG.stage == null || SONG.stage.length < 1)
 			SONG.stage = StageData.vanillaSongStage(Paths.formatToSongPath(Song.loadedSongName));
 
@@ -1597,6 +1600,16 @@ class PlayState extends MusicBeatState
 		callOnScripts('onUpdateScore', [miss]);
 	}
 
+	// PERF: frases del marcador cacheadas; getPhrase pasa por un regex (formatKey)
+	// en cada llamada y esto corre con cada nota acertada.
+	var ratingPhraseCache:Map<String, String> = new Map();
+	var scorePhrase:String = null;
+	var scorePhraseChecked:Bool = false;
+	var scorePhraseKill:String = null;
+	var scorePhraseKillChecked:Bool = false;
+	static inline var SCORE_PHRASE:String = 'Score: {1} | Misses: {2} | Rating: {3}';
+	static inline var SCORE_PHRASE_KILL:String = 'Score: {1} | Rating: {2}';
+
 	public dynamic function updateScoreText()
 	{
 		if (ClientPrefs.data.hudStyle == 'V-Slice')
@@ -1605,18 +1618,56 @@ class PlayState extends MusicBeatState
 			return;
 		}
 
-		var str:String = Language.getPhrase('rating_$ratingName', ratingName);
+		// PERF: 'rating_$ratingName' solo cambia al cambiar de tier de precision
+		var str:String = ratingPhraseCache.get(ratingName);
+		if (str == null)
+		{
+			str = Language.getPhrase('rating_$ratingName', ratingName);
+			ratingPhraseCache.set(ratingName, str);
+		}
 		if (totalPlayed != 0)
 		{
 			var percent:Float = CoolUtil.floorDecimal(ratingPercent * 100, 2);
-			str += ' (${percent}%) - ' + Language.getPhrase(ratingFC);
+			// PERF: ratingFC solo cambia con los combos (FC/GFC/SFC/...)
+			var fcPhrase:String = null;
+			if (ratingFC != null) // Map.get(null) puede fallar en C++
+			{
+				fcPhrase = ratingPhraseCache.get(ratingFC);
+				if (fcPhrase == null)
+				{
+					fcPhrase = Language.getPhrase(ratingFC);
+					ratingPhraseCache.set(ratingFC, fcPhrase);
+				}
+			}
+			str += ' (${percent}%) - ' + fcPhrase;
 		}
 
 		var tempScore:String;
 		if (!instakillOnMiss)
-			tempScore = Language.getPhrase('score_text', 'Score: {1} | Misses: {2} | Rating: {3}', [songScore, songMisses, str]);
+		{
+			// PERF: la plantilla traducida se resuelve una sola vez; sin traduccion se concatena directo
+			if (!scorePhraseChecked)
+			{
+				scorePhrase = Language.getPhrase('score_text', SCORE_PHRASE);
+				scorePhraseChecked = true;
+			}
+			if (scorePhrase == SCORE_PHRASE)
+				tempScore = 'Score: ' + songScore + ' | Misses: ' + songMisses + ' | Rating: ' + str;
+			else
+				tempScore = scorePhrase.replace('{1}', songScore).replace('{2}', songMisses).replace('{3}', str);
+		}
 		else
-			tempScore = Language.getPhrase('score_text_instakill', 'Score: {1} | Rating: {2}', [songScore, str]);
+		{
+			if (!scorePhraseKillChecked)
+			{
+				scorePhraseKill = Language.getPhrase('score_text_instakill', SCORE_PHRASE_KILL);
+				scorePhraseKillChecked = true;
+			}
+			if (scorePhraseKill == SCORE_PHRASE_KILL)
+				tempScore = 'Score: ' + songScore + ' | Rating: ' + str;
+			else
+				tempScore = scorePhraseKill.replace('{1}', songScore).replace('{2}', str);
+		}
 		scoreTxt.text = tempScore;
 	}
 
@@ -3661,6 +3712,39 @@ private function showNoteMs(ms:Float):Void
 // Los carteles de rating, combo y números se reutilizan: crear sprites nuevos en cada nota daba tirones
 var popupPool:Array<FlxSprite> = [];
 
+// PERF: caché de gráficos de los carteles por canción. Paths.image hace varias
+// concatenaciones de string y búsquedas en mapas por llamada, y popUpScore corre
+// con cada nota acertada; así cada gráfico se resuelve una sola vez.
+var popupUiKey:String = null;
+var popupPrefix:String = '';
+var popupPostfix:String = '';
+var popupRatingGfx:Map<String, FlxGraphic> = new Map();
+var popupComboGfx:FlxGraphic = null;
+var popupNumGfx:Array<FlxGraphic> = [for (i in 0...10) null];
+var popupDigitBuf:Array<Int> = [0, 0, 0, 0];
+
+function popupRating(image:String):FlxGraphic
+{
+	var gfx:FlxGraphic = popupRatingGfx.get(image);
+	if (gfx == null)
+	{
+		gfx = Paths.image(popupPrefix + image + popupPostfix);
+		popupRatingGfx.set(image, gfx);
+	}
+	return gfx;
+}
+
+function popupNum(digit:Int):FlxGraphic
+{
+	var gfx:FlxGraphic = popupNumGfx[digit];
+	if (gfx == null)
+	{
+		gfx = Paths.image(popupPrefix + 'num' + digit + popupPostfix);
+		popupNumGfx[digit] = gfx;
+	}
+	return gfx;
+}
+
 function getPopup():FlxSprite
 {
 	for (spr in popupPool)
@@ -3743,11 +3827,24 @@ private function popUpScore(note:Note = null):Void
 		antialias = !isPixelStage;
 	}
 
+	// PERF: resetea la caché solo cuando cambia el skin del HUD (una vez por canción)
+	var uiKey:String = uiPrefix + uiPostfix;
+	if (uiKey != popupUiKey)
+	{
+		popupUiKey = uiKey;
+		popupPrefix = uiPrefix;
+		popupPostfix = uiPostfix;
+		popupRatingGfx.clear();
+		popupComboGfx = null;
+		for (i in 0...popupNumGfx.length)
+			popupNumGfx[i] = null;
+	}
+
 	// Si los tres están ocultos (CustomRating), no crea sprites ni tweens en cada nota
 	if (ClientPrefs.data.popUpRating && (showRating || showCombo || showComboNum))
 	{
 		var rating:FlxSprite = getPopup();
-		rating.loadGraphic(Paths.image(uiPrefix + daRating.image + uiPostfix));
+		rating.loadGraphic(popupRating(daRating.image));
 		rating.screenCenter();
 		rating.x = placement - 40;
 		rating.y -= 60;
@@ -3759,7 +3856,9 @@ private function popUpScore(note:Note = null):Void
 		rating.y -= ClientPrefs.data.comboOffset[1];
 		rating.antialiasing = antialias;
 
-		var comboSpr:FlxSprite = getPopup().loadGraphic(Paths.image(uiPrefix + 'combo' + uiPostfix));
+		if (popupComboGfx == null)
+			popupComboGfx = Paths.image(popupPrefix + 'combo' + popupPostfix);
+		var comboSpr:FlxSprite = getPopup().loadGraphic(popupComboGfx);
 		comboSpr.screenCenter();
 		comboSpr.x = placement;
 		comboSpr.acceleration.y = FlxG.random.int(200, 300) * playbackRate * playbackRate;
@@ -3810,10 +3909,16 @@ private function popUpScore(note:Note = null):Void
 		if (showCombo)
 			comboGroup.add(comboSpr);
 
-		var separatedScore:String = Std.string(combo).lpad('0', 3);
-		for (i in 0...separatedScore.length)
+		// PERF: dígitos con aritmética entera (sin Std.string/lpad/charAt/parseInt por número)
+		var comboVal:Int = combo > 9999 ? 9999 : combo;
+		var digitCount:Int = comboVal >= 1000 ? 4 : 3;
+		popupDigitBuf[0] = Std.int(comboVal / 1000) % 10;
+		popupDigitBuf[1] = Std.int(comboVal / 100) % 10;
+		popupDigitBuf[2] = Std.int(comboVal / 10) % 10;
+		popupDigitBuf[3] = comboVal % 10;
+		for (i in 0...digitCount)
 		{
-			var numScore:FlxSprite = getPopup().loadGraphic(Paths.image(uiPrefix + 'num' + Std.parseInt(separatedScore.charAt(i)) + uiPostfix));
+			var numScore:FlxSprite = getPopup().loadGraphic(popupNum(popupDigitBuf[i]));
 			numScore.screenCenter();
 			numScore.x = numBaseX + (43 * daLoop) + ClientPrefs.data.comboOffset[2];
 			numScore.y += 80 - ClientPrefs.data.comboOffset[3];
@@ -4171,7 +4276,10 @@ function noteMiss(daNote:Note, noteIndex:Int = -1):Void
 	}
 
 	noteMissCommon(daNote.noteData, daNote);
-	stagesFunc(function(stage:BaseStage) stage.noteMiss(daNote));
+	// PERF: bucle directo en vez de stagesFunc (la closure se aloca en cada fallo)
+	for (stage in stages)
+		if (stage != null && stage.exists && stage.active)
+			stage.noteMiss(daNote);
 	var result:Dynamic = LuaUtils.Function_Continue;
 	#if LUA_ALLOWED
 	if (luaArray != null && luaArray.length > 0)
@@ -4329,7 +4437,7 @@ function opponentNoteHit(note:Note, noteIndex:Int = -1):Void
 	if (result == LuaUtils.Function_Stop)
 		return;
 
-	if (songName != 'tutorial')
+	if (!isTutorialSong)
 		camZooming = true;
 
 	var noteChar:Character = note.gfNote ? gf : getOpponentCharacterForIndex(note.charIndex);
@@ -4343,7 +4451,10 @@ function opponentNoteHit(note:Note, noteIndex:Int = -1):Void
 	{
 		var char:Character = noteChar;
 		var visualDir:Int = Note.getVisualIndex(note.noteData);
-		var animToPlay:String = singAnimations[Std.int(Math.abs(Math.min(singAnimations.length - 1, visualDir)))] + note.animSuffix;
+		// PERF: sin concatenar strings cuando el sufijo está vacío (lo normal)
+		var animToPlay:String = singAnimations[Std.int(Math.abs(Math.min(singAnimations.length - 1, visualDir)))];
+		if (note.animSuffix != null && note.animSuffix.length > 0)
+			animToPlay += note.animSuffix;
 
 		if (char != null)
 		{
@@ -4368,7 +4479,10 @@ function opponentNoteHit(note:Note, noteIndex:Int = -1):Void
 	strumPlayAnim(true, note.noteData, Conductor.stepCrochet * 1.25 / 1000 / playbackRate);
 	note.hitByOpponent = true;
 
-	stagesFunc(function(stage:BaseStage) stage.opponentNoteHit(note));
+	// PERF: bucle directo en vez de stagesFunc (la closure se aloca en cada nota del rival)
+	for (stage in stages)
+		if (stage != null && stage.exists && stage.active)
+			stage.opponentNoteHit(note);
 	var result:Dynamic = LuaUtils.Function_Continue;
 	#if LUA_ALLOWED
 	if (luaArray != null && luaArray.length > 0)
@@ -4420,7 +4534,10 @@ public function goodNoteHit(note:Note, noteIndex:Int = -1):Void
 		if (!note.noAnimation)
 		{
 			var visualDir:Int = Note.getVisualIndex(note.noteData);
-			var animToPlay:String = singAnimations[Std.int(Math.abs(Math.min(singAnimations.length - 1, visualDir)))] + note.animSuffix;
+			// PERF: sin concatenar strings cuando el sufijo está vacío (lo normal)
+			var animToPlay:String = singAnimations[Std.int(Math.abs(Math.min(singAnimations.length - 1, visualDir)))];
+			if (note.animSuffix != null && note.animSuffix.length > 0)
+				animToPlay += note.animSuffix;
 
 			var char:Character = note.gfNote ? gf : getPlayerCharacterForIndex(note.charIndex);
 			var animCheck:String = 'hey';
@@ -4514,7 +4631,10 @@ public function goodNoteHit(note:Note, noteIndex:Int = -1):Void
 			spawnNoteSplashOnNote(note);
 	}
 
-	stagesFunc(function(stage:BaseStage) stage.goodNoteHit(note));
+	// PERF: bucle directo en vez de stagesFunc (la closure se aloca en cada acierto)
+	for (stage in stages)
+		if (stage != null && stage.exists && stage.active)
+			stage.goodNoteHit(note);
 	var result:Dynamic = LuaUtils.Function_Continue;
 	#if LUA_ALLOWED
 	if (luaArray != null && luaArray.length > 0)
@@ -4582,6 +4702,12 @@ public function spawnNoteSplash(note:Note, strum:StrumNote)
 
 override function destroy()
 {
+		// Seguridad: cancela los tweens de los carteles reutilizados para que
+		// ningun onComplete toque el grupo ya destruido tras cambiar de estado
+		for (spr in popupPool)
+			if (spr != null)
+				FlxTween.cancelTweensOf(spr);
+
 		objects.FakeWindow.close();
 	if (psychlua.CustomSubstate.instance != null)
 	{
@@ -5018,6 +5144,8 @@ function strumPlayAnim(isDad:Bool, id:Int, time:Float)
 public var ratingName:String = '?';
 public var ratingPercent:Float;
 public var ratingFC:String;
+// PERF: cache de songName == 'tutorial' (se compara en cada nota del rival)
+var isTutorialSong:Bool = false;
 
 public function RecalculateRating(badHit:Bool = false, scoreBop:Bool = true)
 {

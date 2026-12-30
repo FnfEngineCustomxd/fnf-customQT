@@ -1491,20 +1491,26 @@ class ChartingState extends MusicBeatState implements PsychUIEventHandler.PsychU
 			selectionBox.visible = true;
 			updateSelectionBox();
 		}
-		if(FlxG.mouse.justPressed && ((mainBox.visible && FlxG.mouse.overlaps(mainBox,camUI)) || (infoBox.visible && FlxG.mouse.overlaps(infoBox,camUI))))
+		if(FlxG.mouse.justPressed && mouseOnUI())
 			ignoreClickForThisFrame = true;
 		#if TOUCH_CONTROLS_ALLOWED
 		if (controls.mobileC)
 		{
+			// Los toques sobre la interfaz se marcan ANTES de que nadie los use:
+			// tocar un boton (panel, barra, pad o lista desplegada) nunca debe
+			// colocar notas/eventos detras de el.
+			for (touch in FlxG.touches.list)
+			{
+				if(!touch.justPressed) continue;
+				if(touchOnUI(touch)) ignoreClickForThisFrame = true;
+			}
+			if(!oldUI && activeTouches() >= 2) // pellizco: no colocar ni borrar notas
+				ignoreClickForThisFrame = true;
+
 			updateToolbar();
 			updateTouchBox();
 			for (touch in FlxG.touches.list)
 			{
-				if(touch.justPressed && ((mainBox.visible && touch.overlaps(mainBox,camUI)) || (infoBox.visible && touch.overlaps(infoBox,camUI))))
-					ignoreClickForThisFrame = true;
-				if(!oldUI && activeTouches() >= 2) // pellizco: no colocar ni borrar notas
-					ignoreClickForThisFrame = true;
-		
 				var minX:Float = gridBg.x;
 				if(SHOW_EVENT_COLUMN && lockedEvents) minX += GRID_SIZE;
 		
@@ -2774,6 +2780,70 @@ class ChartingState extends MusicBeatState implements PsychUIEventHandler.PsychU
 		}
 	}
 
+	// ¿Cae el puntero sobre la interfaz? Es geometrico y no depende de
+	// eventos de click: mientras un campo tiene el foco, PsychUIButton ignora
+	// los clicks (y no emite CLICK_EVENT), asi que sin esto los toques pasaban
+	// al grid y ponia notas/eventos detras de los botones.
+	// Se usan los sprites bg de cada caja en vez del grupo entero: overlaps()
+	// sobre un grupo no comprueba la visibilidad y los items de un dropdown
+	// cerrado (invisibles) dejan zonas fantasma donde no se podian poner notas.
+	function mouseOnUI():Bool
+	{
+		return pointerOnUI(FlxG.mouse);
+	}
+
+	function pointerOnUI(p:flixel.input.FlxPointer):Bool
+	{
+		if(tipBg != null && tipBg.visible) return true; // ayuda (F1) abierta
+		if(pointerOverBox(mainBox, p) || pointerOverBox(infoBox, p) || pointerOverBox(upperBox, p))
+			return true;
+		// Lista desplegada de un dropdown: su bg crece hasta cubrirla entera,
+		// incluso la parte que sale fuera de la caja
+		var focus:PsychUIInputText = PsychUIInputText.focusOn;
+		if(Std.isOfType(focus, PsychUIDropDownMenu))
+		{
+			var dd:PsychUIDropDownMenu = cast focus;
+			if(dd.bg != null && dd.bg.visible && p.overlaps(dd.bg, camUI)) return true;
+		}
+		return false;
+	}
+
+	function pointerOverBox(box:PsychUIBox, p:flixel.input.FlxPointer):Bool
+	{
+		if(box == null || !box.visible) return false;
+		// Cuerpo de la caja: el bg se encoje al minimizar
+		if(box.bg != null && box.bg.visible && p.overlaps(box.bg, camUI)) return true;
+		// Franja de pestañas: siempre clicable, minimizada o no
+		//(el upperBox esconde su bg al minimizarse)
+		for (tab in box.tabs)
+			if(tab != null && tab.visible && p.overlaps(tab, camUI)) return true;
+		return false;
+	}
+
+	#if TOUCH_CONTROLS_ALLOWED
+	// Igual que mouseOnUI pero para cada dedo, e incluyendo la barra tactil y
+	// el touchPad (con 9K+ la cuadricula pasa por debajo de sus botones).
+	function touchOnUI(touch:flixel.input.touch.FlxTouch):Bool
+	{
+		if(pointerOnUI(touch)) return true;
+		if(toolBack != null)
+		{
+			for (back in toolBack)
+				if(back != null && back.visible && touch.overlaps(back, camUI)) return true;
+		}
+		if(touchPad != null && touchPad.visible)
+		{
+			for (button in touchPad)
+			{
+				var btn:TouchButton = cast button;
+				if(btn == null || !btn.exists || !btn.visible) continue;
+				if(touch.overlaps(btn)) return true;
+			}
+		}
+		return false;
+	}
+	#end
+
 	function deleteSelection()
 	{
 		var oldNotes:Array<MetaNote> = [];
@@ -2853,7 +2923,9 @@ class ChartingState extends MusicBeatState implements PsychUIEventHandler.PsychU
 
 		for (touch in FlxG.touches.list)
 		{
-			if(!touch.justPressed || (mainBox.visible && touch.overlaps(mainBox, camUI)) || (infoBox.visible && touch.overlaps(infoBox, camUI))) continue;
+			// pointerOnUI = paneles/cajas/dropdown; la propia barra y el pad no cuentan
+			// aqui, porque sus botones son justamente lo que hay que accionar
+			if(!touch.justPressed || pointerOnUI(touch)) continue;
 
 			// Tocar la barra (aunque sea entre botones) no pone notas
 			for (back in toolBack)
