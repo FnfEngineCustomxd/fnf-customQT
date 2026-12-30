@@ -178,9 +178,14 @@ class BaseStage extends FlxBasic
 	inline private function get_dadGroup():FlxSpriteGroup return game.dadGroup;
 	inline private function get_gfGroup():FlxSpriteGroup return game.gfGroup;
 
-	inline private function get_unspawnNotes():Array<Note>
+	private function get_unspawnNotes():Array<Note>
 	{
-		return cast game.unspawnNotes;
+		// Solo notas aún sin spawnear (PlayState usa un head para no hacer shift() O(n)).
+		if (game.unspawnHead <= 0)
+			return cast game.unspawnNotes;
+		if (game.unspawnHead >= game.unspawnNotes.length)
+			return [];
+		return game.unspawnNotes.slice(game.unspawnHead);
 	}
 	
 	inline private function get_camGame():FlxCamera return game.camGame;

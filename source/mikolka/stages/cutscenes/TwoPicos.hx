@@ -4,6 +4,7 @@ package mikolka.stages.cutscenes;
 import objects.Character;
 import cutscenes.CutsceneHandler;
 #end
+import objects.Note;
 import mikolka.compatibility.VsliceOptions;
 import mikolka.stages.objects.PicoDopplegangerSprite;
 import mikolka.stages.erect.PhillyTrainErect;
@@ -138,8 +139,9 @@ class TwoPicos
 					#else
 					game.opponentVocals = new FlxSound();
 					#end
-					for (note in game.unspawnNotes)
+					for (i in game.unspawnHead...game.unspawnNotes.length)
 					{
+						var note:Note = game.unspawnNotes[i];
 						if (!note.mustPress && note.eventName == "")
 						{
 							note.ignoreNote = true;

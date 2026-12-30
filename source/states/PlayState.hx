@@ -149,12 +149,16 @@ class PlayState extends MusicBeatState
 	public var opponentCharacters:Array<Character> = [];
 	public var playerNames:Array<String> = [];
 	public var opponentNames:Array<String> = [];
-	public var activePlayerIndex:Int = 0;
-	public var activeOpponentIndex:Int = 0;
+	public var activePlayerIndex:Int = -1;
+	public var activeOpponentIndex:Int = -1;
 
 	public var notes:FlxTypedGroup<Note>;
 	public var unspawnNotes:Array<Note> = [];
+	/** Head index for unspawnNotes: avoids O(n) shift() for every spawned note. */
+	public var unspawnHead:Int = 0;
 	public var eventNotes:Array<EventNote> = [];
+	/** Head index for eventNotes: avoids O(n) shift() for every triggered event. */
+	public var eventHead:Int = 0;
 
 	public var camFollow:FlxObject;
 
@@ -506,8 +510,9 @@ class PlayState extends MusicBeatState
 			playerCharacters.push(fallbackPlr);
 		}
 
-		activePlayerIndex = 0;
-		activeOpponentIndex = 0;
+		// Force the first apply to update visibility/active state for every character.
+		activePlayerIndex = -1;
+		activeOpponentIndex = -1;
 		boyfriend = playerCharacters[0];
 		dad = opponentCharacters[0];
 		applyActiveCharactersForSection(0);
@@ -881,8 +886,8 @@ class PlayState extends MusicBeatState
 			{
 				for (note in notes.members)
 					note.resizeByRatio(ratio);
-				for (note in unspawnNotes)
-					note.resizeByRatio(ratio);
+				for (i in unspawnHead...unspawnNotes.length)
+					unspawnNotes[i].resizeByRatio(ratio);
 			}
 		}
 		songSpeed = value;
@@ -904,8 +909,8 @@ class PlayState extends MusicBeatState
 			{
 				for (note in notes.members)
 					note.resizeByRatio(ratio);
-				for (note in unspawnNotes)
-					note.resizeByRatio(ratio);
+				for (i in unspawnHead...unspawnNotes.length)
+					unspawnNotes[i].resizeByRatio(ratio);
 			}
 		}
 		playbackRate = value;
@@ -1104,21 +1109,33 @@ class PlayState extends MusicBeatState
 		startCharacterPos(char, !isPlayerSide);
 		group.add(char);
 		char.visible = false;
+		char.active = false;
 		map.set(name, char);
 		return char;
 	}
 
-	/** Only the currently active character per side is visible (plus GF when not replaced by an opponent). */
+	/** Only the currently active character per side is visible and updated (plus GF when not replaced by an opponent). */
 	public function updateCharacterVisibility():Void
 	{
 		for (char in playerCharacters)
 			if (char != null)
-				char.visible = (char == boyfriend);
+			{
+				var playerShown:Bool = (char == boyfriend);
+				if (char.visible != playerShown) char.visible = playerShown;
+				if (char.active != playerShown) char.active = playerShown;
+			}
 		for (char in opponentCharacters)
 			if (char != null)
-				char.visible = (char == dad);
+			{
+				var opponentShown:Bool = (char == dad);
+				if (char.visible != opponentShown) char.visible = opponentShown;
+				if (char.active != opponentShown) char.active = opponentShown;
+			}
 		if (gf != null)
-			gf.visible = (dad == null || !dad.curCharacter.startsWith('gf'));
+		{
+			var gfVisible:Bool = (dad == null || !dad.curCharacter.startsWith('gf'));
+			if (gf.visible != gfVisible) gf.visible = gfVisible;
+		}
 	}
 
 	public function getPlayerCharacterForIndex(index:Int):Character
@@ -1156,14 +1173,18 @@ class PlayState extends MusicBeatState
 		var newOpponent:Character = opponentCharacters[opponentIdx];
 		if (newPlayer == null) newPlayer = boyfriend;
 		if (newOpponent == null) newOpponent = dad;
-		var changed:Bool = (newPlayer != boyfriend || newOpponent != dad);
+		// Same characters and same slots: nothing to touch (common case with multi-character charts).
+		var changed:Bool = (newPlayer != boyfriend || newOpponent != dad
+			|| activePlayerIndex != playerIdx || activeOpponentIndex != opponentIdx);
+		if (!changed)
+			return;
 		activePlayerIndex = playerIdx;
 		activeOpponentIndex = opponentIdx;
 		boyfriend = newPlayer;
 		dad = newOpponent;
 		updateCharacterVisibility();
 
-		if (changed && boyfriend != null && dad != null)
+		if (boyfriend != null && dad != null)
 		{
 			if (iconP1 != null)
 				iconP1.changeIcon(boyfriend.healthIcon);
@@ -1521,7 +1542,7 @@ class PlayState extends MusicBeatState
 	public function clearNotesBefore(time:Float)
 	{
 		var i:Int = unspawnNotes.length - 1;
-		while (i >= 0)
+		while (i >= unspawnHead)
 		{
 			var daNote:Note = unspawnNotes[i];
 			if (daNote.strumTime - 350 < time)
@@ -1531,7 +1552,7 @@ class PlayState extends MusicBeatState
 				daNote.ignoreNote = true;
 
 				// if(!ClientPrefs.data.lowQuality || !ClientPrefs.data.popUpRating || !cpuControlled) daNote.kill();
-				unspawnNotes.remove(daNote);
+				unspawnNotes.splice(i, 1);
 				daNote.destroy();
 			}
 			--i;
@@ -1825,6 +1846,8 @@ class PlayState extends MusicBeatState
 		}
 
 		var oldNote:Note = null;
+		unspawnNotes = [];
+		unspawnHead = 0;
 		var sectionsData:Array<SwagSection> = PlayState.SONG.notes;
 		var ghostNotesCaught:Int = 0;
 		// Índice de notas por columna/lado/tipo/tiempo: evita recorrer todas las notas en cada nota nueva
@@ -2277,6 +2300,7 @@ var allowDebugKeys:Bool = true;
 
 override public function update(elapsed:Float)
 {
+	if (ClientPrefs.data.scriptHelper)
 		backend.ScriptOptimizer.update(this);
 	if (fogSprite != null)
 	{
@@ -2355,7 +2379,7 @@ override public function update(elapsed:Float)
 			Conductor.songPosition = FlxMath.lerp(FlxG.sound.music.time + Conductor.offset, Conductor.songPosition, Math.exp(-elapsed * 5));
 			var timeDiff:Float = Math.abs((FlxG.sound.music.time + Conductor.offset) - Conductor.songPosition);
 			if (timeDiff > 1000 * playbackRate)
-				Conductor.songPosition = Conductor.songPosition + 1000 * FlxMath.signOf(timeDiff);
+				Conductor.songPosition = FlxG.sound.music.time + Conductor.offset;
 		}
 	}
 
@@ -2406,17 +2430,19 @@ override public function update(elapsed:Float)
 	}
 	doDeathCheck();
 
-	if (unspawnNotes[0] != null)
+	if (unspawnHead < unspawnNotes.length)
 	{
+		var nextNote:Note = unspawnNotes[unspawnHead];
 		var time:Float = spawnTime * playbackRate;
 		if (songSpeed < 1)
 			time /= songSpeed;
-		if (unspawnNotes[0].multSpeed < 1)
-			time /= unspawnNotes[0].multSpeed;
+		if (nextNote.multSpeed < 1)
+			time /= nextNote.multSpeed;
 
-		while (unspawnNotes.length > 0 && unspawnNotes[0].strumTime - Conductor.songPosition < time)
+		// PERF: index head instead of shift() avoids O(n) copies per spawned note.
+		while (unspawnHead < unspawnNotes.length && unspawnNotes[unspawnHead].strumTime - Conductor.songPosition < time)
 		{
-			var dunceNote:Note = unspawnNotes.shift(); // was indexOf + splice (the note is always at index 0)
+			var dunceNote:Note = unspawnNotes[unspawnHead++];
 			notes.insert(0, dunceNote);
 			dunceNote.spawned = true;
 
@@ -2432,6 +2458,18 @@ override public function update(elapsed:Float)
 				]);
 			#end
 			callOnHScript('onSpawnNote', [dunceNote]);
+		}
+
+		// Drop the already spawned prefix in bulk; amortized O(1) per note.
+		if (unspawnHead >= unspawnNotes.length)
+		{
+			unspawnNotes = [];
+			unspawnHead = 0;
+		}
+		else if (unspawnHead >= 512)
+		{
+			unspawnNotes = unspawnNotes.slice(unspawnHead);
+			unspawnHead = 0;
 		}
 	}
 
@@ -2449,11 +2487,11 @@ override public function update(elapsed:Float)
 				if (startedCountdown)
 				{
 					var fakeCrochet:Float = (60 / SONG.bpm) * 1000;
-					// PERF: plain loop instead of forEachAlive + closure (same iteration semantics)
-					var noteIdx:Int = 0;
-					while (noteIdx < notes.length)
+					// PERF: reverse loop (same order as forEachAlive) without closure and safe when a note is removed.
+					var noteIdx:Int = notes.length - 1;
+					while (noteIdx >= 0)
 					{
-						var daNote:Note = notes.members[noteIdx++];
+						var daNote:Note = notes.members[noteIdx--];
 						if (daNote == null || !daNote.exists || !daNote.alive)
 							continue;
 
@@ -2491,11 +2529,16 @@ override public function update(elapsed:Float)
 				}
 				else
 				{
-					notes.forEachAlive(function(daNote:Note)
+					var resetIdx:Int = notes.length - 1;
+					while (resetIdx >= 0)
 					{
-						daNote.canBeHit = false;
-						daNote.wasGoodHit = false;
-					});
+						var daNote:Note = notes.members[resetIdx--];
+						if (daNote != null && daNote.exists && daNote.alive)
+						{
+							daNote.canBeHit = false;
+							daNote.wasGoodHit = false;
+						}
+					}
 				}
 			}
 		}
@@ -2537,11 +2580,11 @@ override public function update(elapsed:Float)
 function hasScripts():Bool
 {
 	#if LUA_ALLOWED
-	if (luaArray.length > 0)
+	if (luaArray != null && luaArray.length > 0)
 		return true;
 	#end
 	#if HSCRIPT_ALLOWED
-	if (hscriptArray.length > 0)
+	if (hscriptArray != null && hscriptArray.length > 0)
 		return true;
 	#end
 	return false;
@@ -2549,6 +2592,8 @@ function hasScripts():Bool
 
 public dynamic function updateIconsScale(elapsed:Float)
 {
+	if (ClientPrefs.data.extremeOptimization || iconP1 == null || iconP2 == null)
+		return;
 	// En reposo (escala 1) no hace falta recalcular nada
 	if (!ClientPrefs.data.optIconScale || iconP1.scale.x != 1)
 	{
@@ -2572,6 +2617,8 @@ public dynamic function updateIconsScale(elapsed:Float)
 
 public dynamic function updateIconsPosition()
 {
+	if (ClientPrefs.data.extremeOptimization || iconP1 == null || iconP2 == null || healthBar == null)
+		return;
 	var iconOffset:Int = 26;
 	iconP1.x = healthBar.barCenter + (150 * iconP1.scale.x - 150) / 2 - iconOffset;
 	iconP2.x = healthBar.barCenter - (150 * iconP2.scale.x) / 2 - iconOffset * 2;
@@ -2752,24 +2799,36 @@ function doDeathCheck(?skipHealthCheck:Bool = false)
 
 public function checkEventNote()
 {
-	while (eventNotes.length > 0)
+	while (eventHead < eventNotes.length)
 	{
-		var leStrumTime:Float = eventNotes[0].strumTime;
+		var eventNote:EventNote = eventNotes[eventHead];
+		var leStrumTime:Float = eventNote.strumTime;
 		if (Conductor.songPosition < leStrumTime)
 		{
 			return;
 		}
 
 		var value1:String = '';
-		if (eventNotes[0].value1 != null)
-			value1 = eventNotes[0].value1;
+		if (eventNote.value1 != null)
+			value1 = eventNote.value1;
 
 		var value2:String = '';
-		if (eventNotes[0].value2 != null)
-			value2 = eventNotes[0].value2;
+		if (eventNote.value2 != null)
+			value2 = eventNote.value2;
 
-		triggerEvent(eventNotes[0].event, value1, value2, leStrumTime);
-		eventNotes.shift();
+		eventHead++;
+		triggerEvent(eventNote.event, value1, value2, leStrumTime);
+
+		if (eventHead >= eventNotes.length)
+		{
+			eventNotes = [];
+			eventHead = 0;
+		}
+		else if (eventHead >= 128)
+		{
+			eventNotes = eventNotes.slice(eventHead);
+			eventHead = 0;
+		}
 	}
 }
 
@@ -2970,7 +3029,10 @@ public function triggerEvent(eventName:String, value1:String, value2:String, str
 						if (activePlayerIndex >= 0 && activePlayerIndex < playerNames.length)
 							playerNames[activePlayerIndex] = boyfriend.curCharacter;
 						if (oldBoyfriend != null && oldBoyfriend != boyfriend)
+						{
 							oldBoyfriend.visible = false;
+							oldBoyfriend.active = false;
+						}
 						boyfriend.alpha = lastAlpha;
 						updateCharacterVisibility();
 						iconP1.changeIcon(boyfriend.healthIcon);
@@ -2994,7 +3056,10 @@ public function triggerEvent(eventName:String, value1:String, value2:String, str
 						if (activeOpponentIndex >= 0 && activeOpponentIndex < opponentNames.length)
 							opponentNames[activeOpponentIndex] = dad.curCharacter;
 						if (oldDad != null && oldDad != dad)
+						{
 							oldDad.visible = false;
+							oldDad.active = false;
+						}
 						dad.alpha = lastAlpha;
 						updateCharacterVisibility();
 						iconP2.changeIcon(dad.healthIcon);
@@ -3217,8 +3282,9 @@ public function endSong()
 			if (daNote.strumTime < songLength - Conductor.safeZoneOffset)
 				health -= 0.05 * healthLoss;
 		});
-		for (daNote in unspawnNotes)
+		for (i in unspawnHead...unspawnNotes.length)
 		{
+			var daNote:Note = unspawnNotes[i];
 			if (daNote != null && daNote.strumTime < songLength - Conductor.safeZoneOffset)
 				health -= 0.05 * healthLoss;
 		}
@@ -3525,7 +3591,9 @@ public function KillNotes()
 		invalidateNote(daNote);
 	}
 	unspawnNotes = [];
+	unspawnHead = 0;
 	eventNotes = [];
+	eventHead = 0;
 }
 
 public var totalPlayed:Int = 0;
@@ -3825,8 +3893,11 @@ private function keyPressed(key:Int)
 
 	// more accurate hit time for the ratings?
 	var lastTime:Float = Conductor.songPosition;
+	// En movil el reloj del audio avanza a saltos: se juzga con el tiempo suavizado del juego
+	#if !mobile
 	if (Conductor.songPosition >= 0)
 		Conductor.songPosition = FlxG.sound.music.time + Conductor.offset;
+	#end
 
 	// obtain the two best notes the player can hit (single pass, no array/closure allocation)
 	var funnyNote:Note = null; // front note
@@ -4042,16 +4113,19 @@ private function keysCheck():Void
 
 function noteMiss(daNote:Note):Void
 { // You didn't hit the key and let it go offscreen, also used by Hurt Notes
-	// Dupe note remove
-	notes.forEachAlive(function(note:Note)
+	// Dupe note remove (plain reverse loop: same order as forEachAlive, no closure allocation)
+	var dupeIdx:Int = notes.length - 1;
+	while (dupeIdx >= 0)
 	{
-		if (daNote != note
+		var note:Note = notes.members[dupeIdx--];
+		if (note != null && note.exists && note.alive
+			&& daNote != note
 			&& daNote.mustPress
 			&& daNote.noteData == note.noteData
 			&& daNote.isSustainNote == note.isSustainNote
 			&& Math.abs(daNote.strumTime - note.strumTime) < 1)
 			invalidateNote(note);
-	});
+	}
 
 	final end:Note = daNote.isSustainNote ? daNote.parent.tail[daNote.parent.tail.length - 1] : daNote.tail[daNote.tail.length - 1];
 	if (end != null && end.extraData['holdSplash'] != null)
@@ -4061,12 +4135,16 @@ function noteMiss(daNote:Note):Void
 
 	noteMissCommon(daNote.noteData, daNote);
 	stagesFunc(function(stage:BaseStage) stage.noteMiss(daNote));
-	var result:Dynamic = callOnLuas('noteMiss', [
-		notes.members.indexOf(daNote),
-		daNote.noteData,
-		daNote.noteType,
-		daNote.isSustainNote
-	]);
+	var result:Dynamic = LuaUtils.Function_Continue;
+	#if LUA_ALLOWED
+	if (luaArray != null && luaArray.length > 0)
+		result = callOnLuas('noteMiss', [
+			notes.members.indexOf(daNote),
+			daNote.noteData,
+			daNote.noteType,
+			daNote.isSustainNote
+		]);
+	#end
 	if (result != LuaUtils.Function_Stop && result != LuaUtils.Function_StopHScript && result != LuaUtils.Function_StopAll)
 		callOnHScript('noteMiss', [daNote]);
 }
@@ -4198,12 +4276,16 @@ function noteMissCommon(direction:Int, note:Note = null)
 
 function opponentNoteHit(note:Note):Void
 {
-	var result:Dynamic = callOnLuas('opponentNoteHitPre', [
-		notes.members.indexOf(note),
-		Math.abs(note.noteData),
-		note.noteType,
-		note.isSustainNote
-	]);
+	var result:Dynamic = LuaUtils.Function_Continue;
+	#if LUA_ALLOWED
+	if (luaArray != null && luaArray.length > 0)
+		result = callOnLuas('opponentNoteHitPre', [
+			notes.members.indexOf(note),
+			Math.abs(note.noteData),
+			note.noteType,
+			note.isSustainNote
+		]);
+	#end
 	if (result != LuaUtils.Function_Stop && result != LuaUtils.Function_StopHScript && result != LuaUtils.Function_StopAll)
 		result = callOnHScript('opponentNoteHitPre', [note]);
 
@@ -4250,12 +4332,16 @@ function opponentNoteHit(note:Note):Void
 	note.hitByOpponent = true;
 
 	stagesFunc(function(stage:BaseStage) stage.opponentNoteHit(note));
-	var result:Dynamic = callOnLuas('opponentNoteHit', [
-		notes.members.indexOf(note),
-		Math.abs(note.noteData),
-		note.noteType,
-		note.isSustainNote
-	]);
+	var result:Dynamic = LuaUtils.Function_Continue;
+	#if LUA_ALLOWED
+	if (luaArray != null && luaArray.length > 0)
+		result = callOnLuas('opponentNoteHit', [
+			notes.members.indexOf(note),
+			Math.abs(note.noteData),
+			note.noteType,
+			note.isSustainNote
+		]);
+	#end
 	if (result != LuaUtils.Function_Stop && result != LuaUtils.Function_StopHScript && result != LuaUtils.Function_StopAll)
 		callOnHScript('opponentNoteHit', [note]);
 
@@ -4276,7 +4362,11 @@ public function goodNoteHit(note:Note):Void
 	var leData:Int = Math.round(Math.abs(note.noteData));
 	var leType:String = note.noteType;
 
-	var result:Dynamic = callOnLuas('goodNoteHitPre', [notes.members.indexOf(note), leData, leType, isSus]);
+	var result:Dynamic = LuaUtils.Function_Continue;
+	#if LUA_ALLOWED
+	if (luaArray != null && luaArray.length > 0)
+		result = callOnLuas('goodNoteHitPre', [notes.members.indexOf(note), leData, leType, isSus]);
+	#end
 	if (result != LuaUtils.Function_Stop && result != LuaUtils.Function_StopHScript && result != LuaUtils.Function_StopAll)
 		result = callOnHScript('goodNoteHitPre', [note]);
 
@@ -4388,7 +4478,11 @@ public function goodNoteHit(note:Note):Void
 	}
 
 	stagesFunc(function(stage:BaseStage) stage.goodNoteHit(note));
-	var result:Dynamic = callOnLuas('goodNoteHit', [notes.members.indexOf(note), leData, leType, isSus]);
+	var result:Dynamic = LuaUtils.Function_Continue;
+	#if LUA_ALLOWED
+	if (luaArray != null && luaArray.length > 0)
+		result = callOnLuas('goodNoteHit', [notes.members.indexOf(note), leData, leType, isSus]);
+	#end
 	if (result != LuaUtils.Function_Stop && result != LuaUtils.Function_StopHScript && result != LuaUtils.Function_StopAll)
 		callOnHScript('goodNoteHit', [note]);
 	spawnHoldSplashOnNote(note);
@@ -4694,6 +4788,8 @@ public function callOnScripts(funcToCall:String, args:Array<Dynamic> = null, ign
 		excludeValues:Array<Dynamic> = null):Dynamic
 {
 	var returnVal:String = LuaUtils.Function_Continue;
+	if (!hasScripts())
+		return returnVal;
 	if (args == null)
 		args = [];
 	if (exclusions == null)
@@ -4712,6 +4808,8 @@ public function callOnLuas(funcToCall:String, args:Array<Dynamic> = null, ignore
 {
 	var returnVal:String = LuaUtils.Function_Continue;
 	#if LUA_ALLOWED
+	if (luaArray == null || luaArray.length == 0)
+		return returnVal;
 	if (args == null)
 		args = [];
 	if (exclusions == null)
@@ -4768,15 +4866,13 @@ public function callOnHScript(funcToCall:String, args:Array<Dynamic> = null, ?ig
 	var returnVal:String = LuaUtils.Function_Continue;
 
 	#if HSCRIPT_ALLOWED
+	if (hscriptArray == null || hscriptArray.length == 0)
+		return returnVal;
 	if (exclusions == null)
 		exclusions = new Array();
 	if (excludeValues == null)
 		excludeValues = new Array();
 	excludeValues.push(LuaUtils.Function_Continue);
-
-	var len:Int = hscriptArray.length;
-	if (len < 1)
-		return returnVal;
 
 	for (script in hscriptArray)
 	{
@@ -4827,6 +4923,8 @@ public function callOnHScript(funcToCall:String, args:Array<Dynamic> = null, ?ig
 
 public function setOnScripts(variable:String, arg:Dynamic, exclusions:Array<String> = null)
 {
+	if (!hasScripts())
+		return;
 	setOnLuas(variable, arg, exclusions);
 	setOnHScript(variable, arg, exclusions);
 }

@@ -150,10 +150,18 @@ class Paths
 		return (NativeFileSystem.exists(getPath(key, type, parentFolder, false)));
 	}
 
+	// Si la imagen ya tiene su atlas montado, no hace falta volver a leer el XML/JSON/TXT del disco
+	// (Flixel devolvería ese mismo atlas, pero después de haber leído el archivo)
+	static function builtAtlas(graphic:FlxGraphic):FlxAtlasFrames
+		return graphic == null ? null : @:privateAccess FlxAtlasFrames.findFrame(graphic);
+
 	static public function getAtlas(key:String, ?parentFolder:String = null, ?allowGPU:Bool = true):FlxAtlasFrames
 	{
 		var useMod = false;
 		var imageLoaded:FlxGraphic = image(key, parentFolder, allowGPU);
+		var ready:FlxAtlasFrames = builtAtlas(imageLoaded);
+		if (ready != null)
+			return ready;
 
 		var myXml:Dynamic = getPath('images/$key.xml', TEXT, parentFolder, true);
 
@@ -190,9 +198,12 @@ class Paths
 		return parentFrames;
 	}
 
-	inline static public function getSparrowAtlas(key:String, ?parentFolder:String = null, ?allowGPU:Bool = true):FlxAtlasFrames
+	static public function getSparrowAtlas(key:String, ?parentFolder:String = null, ?allowGPU:Bool = true):FlxAtlasFrames
 	{
 		var imageLoaded:FlxGraphic = image(key, parentFolder, allowGPU);
+		var ready:FlxAtlasFrames = builtAtlas(imageLoaded);
+		if (ready != null)
+			return ready;
 		#if MODS_ALLOWED
 		var xmlExists:Bool = false;
 
@@ -207,9 +218,12 @@ class Paths
 		#end
 	}
 
-	inline static public function getPackerAtlas(key:String, ?parentFolder:String = null, ?allowGPU:Bool = true):FlxAtlasFrames
+	static public function getPackerAtlas(key:String, ?parentFolder:String = null, ?allowGPU:Bool = true):FlxAtlasFrames
 	{
 		var imageLoaded:FlxGraphic = image(key, parentFolder, allowGPU);
+		var ready:FlxAtlasFrames = builtAtlas(imageLoaded);
+		if (ready != null)
+			return ready;
 		#if MODS_ALLOWED
 		var txtExists:Bool = false;
 
@@ -224,9 +238,12 @@ class Paths
 		#end
 	}
 
-	inline static public function getAsepriteAtlas(key:String, ?parentFolder:String = null, ?allowGPU:Bool = true):FlxAtlasFrames
+	static public function getAsepriteAtlas(key:String, ?parentFolder:String = null, ?allowGPU:Bool = true):FlxAtlasFrames
 	{
 		var imageLoaded:FlxGraphic = image(key, parentFolder, allowGPU);
+		var ready:FlxAtlasFrames = builtAtlas(imageLoaded);
+		if (ready != null)
+			return ready;
 		#if MODS_ALLOWED
 		var json:String = modsImagesJson(key);
 		var json_content = NativeFileSystem.getContent(json);

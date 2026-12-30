@@ -177,8 +177,9 @@ class PhillyStreets extends BaseStage
 	{
 		StickerSubState.STICKER_PACK = "weekend";
 		var unspawnNotes:Array<Note> = cast game.unspawnNotes;
-		for (note in unspawnNotes)
+		for (i in game.unspawnHead...unspawnNotes.length)
 		{
+			var note:Note = unspawnNotes[i];
 			if (note == null)
 				continue;
 

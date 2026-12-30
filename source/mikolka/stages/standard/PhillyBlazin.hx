@@ -153,8 +153,9 @@ class PhillyBlazin extends BaseStage
 		PicoCapableStage.instance.abot.color = 0xFF888888;
 
 		var unspawnNotes:Array<Note> = cast game.unspawnNotes;
-		for (note in unspawnNotes)
+		for (i in game.unspawnHead...unspawnNotes.length)
 		{
+			var note:Note = unspawnNotes[i];
 			if(note == null) continue;
 
 			//override animations for note types

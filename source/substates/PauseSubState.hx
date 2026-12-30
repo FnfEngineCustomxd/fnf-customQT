@@ -420,6 +420,7 @@ class PauseSubState extends MusicBeatSubstate
 					close();
 					PlayState.instance.notes.clear();
 					PlayState.instance.unspawnNotes = [];
+					PlayState.instance.unspawnHead = 0;
 					PlayState.instance.finishSong(true);
 				case 'Toggle Auto Dodge':
 					PlayState.instance.autoDodge = !PlayState.instance.autoDodge;

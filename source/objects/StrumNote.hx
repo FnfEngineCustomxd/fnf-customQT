@@ -10,7 +10,10 @@ class StrumNote extends FlxSprite
 	public var rgbShader:RGBShaderReference;
 	public var resetAnim:Float = 0;
 	private var noteData:Int = 0;
-	public var direction:Float = 90;
+	public var direction(default, set):Float = 90;
+	// Cached trig for Note.followStrumNote (avoids 2 trig calls per active note per frame).
+	public var directionCos:Float = 0;
+	public var directionSin:Float = 1;
 	public var downScroll:Bool = false;
 	public var sustainReduce:Bool = true;
 	private var player:Int;
@@ -140,6 +143,15 @@ class StrumNote extends FlxSprite
 		{
 			playAnim(lastAnim, true);
 		}
+	}
+
+	function set_direction(value:Float):Float
+	{
+		direction = value;
+		var angleDir:Float = value * Math.PI / 180;
+		directionCos = Math.cos(angleDir);
+		directionSin = Math.sin(angleDir);
+		return value;
 	}
 
 	public function playerPosition()

@@ -1,5 +1,6 @@
 package objects;
 
+import objects.Note.EventNote;
 import backend.ClientPrefs;
 import flixel.FlxBasic;
 import flixel.FlxSprite;
@@ -69,9 +70,13 @@ class KBDodge extends FlxBasic
 	{
 		if (PlayState.instance == null || PlayState.instance.eventNotes == null)
 			return false;
-		for (e in PlayState.instance.eventNotes)
+		var eventNotes:Array<EventNote> = PlayState.instance.eventNotes;
+		for (i in PlayState.instance.eventHead...eventNotes.length)
+		{
+			var e:EventNote = eventNotes[i];
 			if (e.event != null && e.event.indexOf('KB_') == 0)
 				return true;
+		}
 		return false;
 	}
 

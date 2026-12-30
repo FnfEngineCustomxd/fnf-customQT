@@ -29,6 +29,8 @@ class EditorPlayState extends MusicBeatSubstate
 	
 	var notes:FlxTypedGroup<Note>;
 	var unspawnNotes:Array<Note> = [];
+	/** Head index for unspawnNotes: avoids O(n) indexOf/splice for every spawned note. */
+	var unspawnHead:Int = 0;
 	var ratingsData:Array<Rating> = Rating.loadDefault();
 	
 	var comboGroup:FlxSpriteGroup;
@@ -64,6 +66,9 @@ class EditorPlayState extends MusicBeatSubstate
 	var guitarHeroSustains:Bool = false;
 
 	var _noteList:Array<Note>;
+	var holdArray:Array<Bool> = [];
+	var pressArray:Array<Bool> = [];
+	var releaseArray:Array<Bool> = [];
 	public function new(noteList:Array<Note>, allVocals:Array<FlxSound>)
 	{
 		super();
@@ -216,20 +221,30 @@ class EditorPlayState extends MusicBeatSubstate
 			}
 		}
 
-		if (unspawnNotes[0] != null)
+		if (unspawnHead < unspawnNotes.length)
 		{
+			var nextNote:Note = unspawnNotes[unspawnHead];
 			var time:Float = spawnTime * playbackRate;
 			if(songSpeed < 1) time /= songSpeed;
-			if(unspawnNotes[0].multSpeed < 1) time /= unspawnNotes[0].multSpeed;
+			if(nextNote.multSpeed < 1) time /= nextNote.multSpeed;
 
-			while (unspawnNotes.length > 0 && unspawnNotes[0].strumTime - Conductor.songPosition < time)
+			// PERF: index head instead of indexOf+splice for every spawned note.
+			while (unspawnHead < unspawnNotes.length && unspawnNotes[unspawnHead].strumTime - Conductor.songPosition < time)
 			{
-				var dunceNote:Note = unspawnNotes[0];
+				var dunceNote:Note = unspawnNotes[unspawnHead++];
 				notes.insert(0, dunceNote);
 				dunceNote.spawned = true;
+			}
 
-				var index:Int = unspawnNotes.indexOf(dunceNote);
-				unspawnNotes.splice(index, 1);
+			if (unspawnHead >= unspawnNotes.length)
+			{
+				unspawnNotes = [];
+				unspawnHead = 0;
+			}
+			else if (unspawnHead >= 512)
+			{
+				unspawnNotes = unspawnNotes.slice(unspawnHead);
+				unspawnHead = 0;
 			}
 		}
 
@@ -237,8 +252,13 @@ class EditorPlayState extends MusicBeatSubstate
 		if(notes.length > 0)
 		{
 			var fakeCrochet:Float = (60 / PlayState.SONG.bpm) * 1000;
-			notes.forEachAlive(function(daNote:Note)
+			// PERF: reverse loop (same order as forEachAlive) without closure and safe when a note is removed.
+			var noteIdx:Int = notes.length - 1;
+			while(noteIdx >= 0)
 			{
+				var daNote:Note = notes.members[noteIdx--];
+				if(daNote == null || !daNote.exists || !daNote.alive) continue;
+
 				var strumGroup:FlxTypedGroup<StrumNote> = playerStrums;
 				if(!daNote.mustPress) strumGroup = opponentStrums;
 
@@ -259,7 +279,7 @@ class EditorPlayState extends MusicBeatSubstate
 					daNote.active = daNote.visible = false;
 					invalidateNote(daNote);
 				}
-			});
+			}
 		}
 		
 		var time:Float = CoolUtil.floorDecimal((Conductor.songPosition - ClientPrefs.data.noteOffset) / 1000, 1);
@@ -348,6 +368,8 @@ class EditorPlayState extends MusicBeatSubstate
 		notes = new FlxTypedGroup<Note>();
 		add(notes);
 
+		unspawnNotes = [];
+		unspawnHead = 0;
 		var daBpm:Float = (PlayState.SONG.notes[0].changeBPM == true) ? PlayState.SONG.notes[0].bpm : PlayState.SONG.bpm;
 		var oldNote:Note = null;
 		var middleLaneSplit:Int = Std.int(totalColumns / 2);
@@ -372,8 +394,9 @@ class EditorPlayState extends MusicBeatSubstate
 		}
 
 		// Load Notes
-		for (note in _noteList)
+		for (noteIdx in 0..._noteList.length)
 		{
+			var note:Note = _noteList[noteIdx];
 			if(note == null || note.strumTime < startPos) continue;
 			
 			while(cachedSectionTimes.length > noteSec + 1 && cachedSectionTimes[noteSec + 1] <= note.strumTime)
@@ -383,16 +406,20 @@ class EditorPlayState extends MusicBeatSubstate
 					daBpm = PlayState.SONG.notes[noteSec].bpm;
 			}
 
-			var idx: Int = _noteList.indexOf(note);
+			// PERF: loop index instead of _noteList.indexOf(note) (O(n^2) on big charts)
+			var idx: Int = noteIdx;
 			if (idx != 0) {
-				// CLEAR ANY POSSIBLE GHOST NOTES
-				for (evilNote in unspawnNotes) {
+				// CLEAR ANY POSSIBLE GHOST NOTES (reverse loop is safe while splicing)
+				var evilIdx:Int = unspawnNotes.length - 1;
+				while (evilIdx >= 0) {
+					var evilNote:Note = unspawnNotes[evilIdx];
 					var matches: Bool = note.noteData == evilNote.noteData && note.mustPress == evilNote.mustPress;
 					if (matches && Math.abs(note.strumTime - evilNote.strumTime) == 0.0) {
 						evilNote.destroy();
-						unspawnNotes.remove(evilNote);
+						unspawnNotes.splice(evilIdx, 1);
 						//continue;
 					}
+					evilIdx--;
 				}
 			}
 
@@ -530,8 +557,13 @@ class EditorPlayState extends MusicBeatSubstate
 	public function endSong()
 	{
 		notes.forEachAlive(function(note:Note) invalidateNote(note));
-		for (note in unspawnNotes)
+		for (i in unspawnHead...unspawnNotes.length)
+		{
+			var note:Note = unspawnNotes[i];
 			if(note != null) invalidateNote(note);
+		}
+		unspawnNotes = [];
+		unspawnHead = 0;
 
 		inst.pause();
 		vocals.pause();
@@ -722,31 +754,33 @@ class EditorPlayState extends MusicBeatSubstate
 		var lastTime:Float = Conductor.songPosition;
 		if(Conductor.songPosition >= 0) Conductor.songPosition = inst.time + Conductor.offset;
 
-		// obtain notes that the player can hit
-		var plrInputNotes:Array<Note> = notes.members.filter(function(n:Note)
-			return n != null && n.canBeHit && n.mustPress && !n.tooLate &&
-			!n.wasGoodHit && !n.blockHit && !n.isSustainNote && n.noteData == key);
-
-		plrInputNotes.sort(PlayState.sortHitNotes);
+		// obtain the two best notes the player can hit (single pass, no filter/sort allocation)
+		var funnyNote:Note = null;
+		var doubleNote:Note = null;
+		for (n in notes.members)
+		{
+			if (n == null || n.isSustainNote || n.noteData != key || !n.mustPress || !n.canBeHit || n.tooLate || n.wasGoodHit || n.blockHit)
+				continue;
+			if (funnyNote == null || PlayState.sortHitNotes(n, funnyNote) < 0)
+			{
+				doubleNote = funnyNote;
+				funnyNote = n;
+			}
+			else if (doubleNote == null || PlayState.sortHitNotes(n, doubleNote) < 0)
+				doubleNote = n;
+		}
 
 		var shouldMiss:Bool = !ClientPrefs.data.ghostTapping;
 
-		if (plrInputNotes.length != 0) { // slightly faster than doing `> 0` lol
-			var funnyNote:Note = plrInputNotes[0]; // front note
-			// trace('✡⚐🕆☼ 💣⚐💣');
-
-			if (plrInputNotes.length > 1) {
-				var doubleNote:Note = plrInputNotes[1];
-
-				if (doubleNote.noteData == funnyNote.noteData) {
-					// if the note has a 0ms distance (is on top of the current note), kill it
-					if (Math.abs(doubleNote.strumTime - funnyNote.strumTime) < 1.0)
-						invalidateNote(doubleNote);
-					else if (doubleNote.strumTime < funnyNote.strumTime)
-					{
-						// replace the note if its ahead of time (or at least ensure "doubleNote" is ahead)
-						funnyNote = doubleNote;
-					}
+		if (funnyNote != null) {
+			if (doubleNote != null && doubleNote.noteData == funnyNote.noteData) {
+				// if the note has a 0ms distance (is on top of the current note), kill it
+				if (Math.abs(doubleNote.strumTime - funnyNote.strumTime) < 1.0)
+					invalidateNote(doubleNote);
+				else if (doubleNote.strumTime < funnyNote.strumTime)
+				{
+					// replace the note if its ahead of time (or at least ensure "doubleNote" is ahead)
+					funnyNote = doubleNote;
 				}
 			}
 
@@ -816,9 +850,9 @@ class EditorPlayState extends MusicBeatSubstate
 	private function keysCheck():Void
 	{
 		// HOLDING
-		var holdArray:Array<Bool> = [];
-		var pressArray:Array<Bool> = [];
-		var releaseArray:Array<Bool> = [];
+		holdArray.resize(0);
+		pressArray.resize(0);
+		releaseArray.resize(0);
 		for (key in keysArray)
 		{
 			holdArray.push(controls.pressed(key));
