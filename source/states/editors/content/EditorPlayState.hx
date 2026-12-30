@@ -386,7 +386,7 @@ class EditorPlayState extends MusicBeatSubstate
 			{
 				if(section.changeBPM == true && section.bpm > 0)
 					tempBpm = section.bpm;
-				var secBeats:Float = section.sectionBeats;
+				var secBeats:Null<Float> = cast section.sectionBeats;
 				if(secBeats == null || Math.isNaN(secBeats) || secBeats <= 0) secBeats = 4;
 				cachedSectionTimes.push(secTime);
 				secTime += Conductor.calculateCrochet(tempBpm) * (Math.round(4 * secBeats) / 4);

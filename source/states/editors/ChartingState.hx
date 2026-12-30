@@ -2305,7 +2305,7 @@ class ChartingState extends MusicBeatState implements PsychUIEventHandler.PsychU
 		var colors:Array<FlxColor> = [0xFFC24B99, 0xFF00C8FF, 0xFF12C905, 0xFFF9393F];
 		var names:Array<String> = ['IZQ', 'ABAJO', 'ARRIBA', 'DER'];
 		// Un pad por carril del chart (multi-key), no solo 4
-		recLaneCount = Math.max(4, getActiveKeyCount());
+		recLaneCount = getActiveKeyCount(); // ya devuelve Int con minimo 4
 		var padW:Int = Std.int(FlxG.width / recLaneCount);
 		for (i in 0...recLaneCount)
 		{
