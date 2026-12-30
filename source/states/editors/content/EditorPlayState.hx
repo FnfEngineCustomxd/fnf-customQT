@@ -375,21 +375,21 @@ class EditorPlayState extends MusicBeatSubstate
 		var middleLaneSplit:Int = Std.int(totalColumns / 2);
 		if (middleLaneSplit < 1) middleLaneSplit = 1;
 
-		// Section Time/Crochet
+		// Section start times (index 0 = 0), accounting for BPM changes in every section.
 		var noteSec:Int = 0;
-		var secTime:Float = 0;
 		var cachedSectionTimes:Array<Float> = [];
-		var cachedSectionCrochets:Array<Float> = [];
 		if(PlayState.SONG != null)
 		{
-			var tempBpm:Float = daBpm;
+			var tempBpm:Float = PlayState.SONG.bpm;
+			var secTime:Float = 0;
 			for (secNum => section in PlayState.SONG.notes)
 			{
-				if(PlayState.SONG.notes[noteSec].changeBPM == true)
-					tempBpm = PlayState.SONG.notes[noteSec].bpm;
-
-				secTime += Conductor.calculateCrochet(tempBpm) * (Math.round(4 * section.sectionBeats) / 4);
+				if(section.changeBPM == true && section.bpm > 0)
+					tempBpm = section.bpm;
+				var secBeats:Float = section.sectionBeats;
+				if(secBeats == null || Math.isNaN(secBeats) || secBeats <= 0) secBeats = 4;
 				cachedSectionTimes.push(secTime);
+				secTime += Conductor.calculateCrochet(tempBpm) * (Math.round(4 * secBeats) / 4);
 			}
 		}
 
@@ -423,7 +423,7 @@ class EditorPlayState extends MusicBeatSubstate
 				}
 			}
 
-			var swagNote:Note = new Note(note.strumTime, note.noteData, oldNote, false, this);
+			var swagNote:Note = new Note(note.strumTime, note.noteData, oldNote, false, false, this);
 			swagNote.mustPress = note.mustPress;
 			swagNote.sustainLength = note.sustainLength;
 			swagNote.gfNote = note.gfNote;
@@ -433,14 +433,14 @@ class EditorPlayState extends MusicBeatSubstate
 			unspawnNotes.push(swagNote);
 
 			var curStepCrochet:Float = 60 / daBpm * 1000 / 4.0;
-			final roundSus:Int = Math.round(swagNote.sustainLength / Conductor.stepCrochet);
+			final roundSus:Int = Math.round(swagNote.sustainLength / curStepCrochet);
 			if(roundSus > 0)
 			{
 				for (susNote in 0...roundSus)
 				{
 					oldNote = unspawnNotes[Std.int(unspawnNotes.length - 1)];
 
-					var sustainNote:Note = new Note(swagNote.strumTime + (curStepCrochet * susNote), note.noteData, oldNote, true, this);
+					var sustainNote:Note = new Note(swagNote.strumTime + (curStepCrochet * susNote), note.noteData, oldNote, true, false, this);
 					sustainNote.mustPress = swagNote.mustPress;
 					sustainNote.gfNote = swagNote.gfNote;
 					sustainNote.noteType = swagNote.noteType;
@@ -556,7 +556,14 @@ class EditorPlayState extends MusicBeatSubstate
 
 	public function endSong()
 	{
-		notes.forEachAlive(function(note:Note) invalidateNote(note));
+		// PERF: reverse plain loop (safe with notes.remove) instead of forEachAlive closure.
+		var noteIdx:Int = notes.length - 1;
+		while (noteIdx >= 0)
+		{
+			var noteToClear:Note = notes.members[noteIdx--];
+			if (noteToClear != null && noteToClear.exists && noteToClear.alive)
+				invalidateNote(noteToClear);
+		}
 		for (i in unspawnHead...unspawnNotes.length)
 		{
 			var note:Note = unspawnNotes[i];
@@ -947,11 +954,22 @@ class EditorPlayState extends MusicBeatSubstate
 	}
 	
 	function noteMiss(daNote:Note):Void { //You didn't hit the key and let it go offscreen, also used by Hurt Notes
-		//Dupe note remove
-		notes.forEachAlive(function(note:Note) {
-			if (daNote != note && daNote.mustPress && daNote.noteData == note.noteData && daNote.isSustainNote == note.isSustainNote && Math.abs(daNote.strumTime - note.strumTime) < 1)
-				invalidateNote(daNote);
-		});
+		//Dupe note remove (plain reverse loop instead of forEachAlive closure)
+		var hasDupe:Bool = false;
+		var dupeIdx:Int = notes.length - 1;
+		while (dupeIdx >= 0)
+		{
+			var note:Note = notes.members[dupeIdx--];
+			if (note != null && note.exists && note.alive
+				&& daNote != note && daNote.mustPress && daNote.noteData == note.noteData && daNote.isSustainNote == note.isSustainNote
+				&& Math.abs(daNote.strumTime - note.strumTime) < 1)
+			{
+				hasDupe = true;
+				break;
+			}
+		}
+		if (hasDupe)
+			invalidateNote(daNote);
 
 		if (daNote != null && guitarHeroSustains && daNote.parent == null) {
 			if(daNote.tail.length > 0) {

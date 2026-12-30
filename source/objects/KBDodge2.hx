@@ -419,11 +419,16 @@ class KBDodge2 extends FlxBasic
 
 	function playSnd(path:String, volume:Float = 1):Void
 	{
-		if (ALERT_SOUNDS.indexOf(path) != -1)
+		var isAttack:Bool = ATTACK_SOUNDS.indexOf(path) != -1;
+		// Los sonidos propios de alerta también viven en hazard/ (ej. hazard/miAlerta).
+		var isAlert:Bool = ALERT_SOUNDS.indexOf(path) != -1 || (path.indexOf('hazard/') == 0 && !isAttack);
+		if (isAlert)
 			volume *= ClientPrefs.data.kbAlertVolume;
-		else if (ATTACK_SOUNDS.indexOf(path) != -1 || path == 'bonk')
+		else if (isAttack || path == 'bonk')
 			volume *= ClientPrefs.data.kbSawVolume;
-		sfx.play(path, volume);
+
+		var category:String = isAlert ? KBSounds.CAT_ALERT : (isAttack ? KBSounds.CAT_ATTACK : '');
+		sfx.play(path, volume, game.playbackRate, category);
 	}
 
 	// ----------------------------------------------------------------------
@@ -445,7 +450,7 @@ class KBDodge2 extends FlxBasic
 				else
 				{
 					if (KBSounds.exists('hazard/' + value2))
-						playSnd('hazard/' + value2, ClientPrefs.data.kbAlertVolume);
+						playSnd('hazard/' + value2);
 					else
 						playSnd(ALERT_SOUNDS[type - 1]);
 					alertAnim(ALERT_ANIMS[type - 1]);

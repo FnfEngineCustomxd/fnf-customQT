@@ -345,7 +345,14 @@ class VSlice
 				{
 					for (note in section.sectionNotes)
 					{
-						var vsliceNote:VSliceNote = {t: note[0], d: note[1]};
+						// V-Slice only supports 8 columns (0-3 player, 4-7 opponent): wrap multi-key lanes over their visual arrow
+						var keyCount:Int = Song.getKeyCount(songData);
+						var rawCol:Int = Std.int(note[1]);
+						var isOpp:Bool = (rawCol >= keyCount);
+						var lane:Int = isOpp ? rawCol - keyCount : rawCol;
+						if(lane < 0) lane = 0;
+						if(lane >= keyCount) lane = lane % keyCount;
+						var vsliceNote:VSliceNote = {t: note[0], d: (lane % 4) + (isOpp ? 4 : 0)};
 						if(note[2] > 0)
 							vsliceNote.l = note[2];
 						if(note[3] != null && note[3].length > 0)
@@ -383,7 +390,7 @@ class VSlice
 		else if(Reflect.hasField(songData, 'composer')) composer = Reflect.field(songData, 'composer');
 		
 		var charter:String = 'Unknown';
-		if(Reflect.hasField(songData, 'charter')) composer = Reflect.field(songData, 'charter');
+		if(Reflect.hasField(songData, 'charter')) charter = Reflect.field(songData, 'charter');
 
 		// Has to add all difficulties or it might crash on V-Slice's Freeplay
 		var diffs:Array<String> = null;
@@ -392,7 +399,7 @@ class VSlice
 		var notesMap:Map<String, Array<VSliceNote>> = [];
 		if(difficultyName == null) //Fill all difficulties to attempt to prevent the song from not showing up on Base Game
 		{
-			var diffs:Array<String> = Difficulty.list.copy();
+			diffs = Difficulty.list.copy();
 			for (num => diff in diffs)
 			{
 				diffs[num] = diff = Paths.formatToSongPath(diff);
@@ -402,10 +409,8 @@ class VSlice
 		}
 		else
 		{
-			var diff:String = Difficulty.getString(false);
-			if(diff == null) diff = Difficulty.getDefault();
-			diff = Paths.formatToSongPath(diff);
-			
+			var diff:String = Paths.formatToSongPath(difficultyName);
+			diffs = [diff];
 			scrollSpeed.set(diff, songData.speed);
 			notesMap.set(diff, notes);
 		}

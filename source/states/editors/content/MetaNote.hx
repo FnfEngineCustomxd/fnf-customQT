@@ -15,10 +15,22 @@ class MetaNote extends Note
 
 	public function new(time:Float, data:Int, songData:Array<Dynamic>)
 	{
-		super(time, data, null, false, true);
+		// `data` is the raw chart column (player lanes 0..keyCount-1, opponent lanes keyCount..2*keyCount-1; -1 for events).
+		// Keep the raw value in chartNoteData so undo/redo restores the exact side and column, while Note receives the normalized lane.
+		var rawData:Int = data;
+		var normalized:Int = rawData;
+		if(rawData > -1)
+		{
+			var keyCount:Int = ChartingState.getActiveKeyCount();
+			normalized = rawData % keyCount;
+			if(normalized < 0) normalized += keyCount;
+		}
+		super(time, normalized, null, false, true);
 		this.songData = songData;
 		this.strumTime = time;
-		this.chartNoteData = data;
+		this.chartNoteData = rawData;
+		if(rawData > -1)
+			this.mustPress = (rawData < ChartingState.getActiveKeyCount());
 	}
 
 	public function changeNoteData(v:Int)
@@ -28,7 +40,7 @@ class MetaNote extends Note
 		this.songData[1] = v;
 		this.noteData = v % keyCount;
 		if(this.noteData < 0) this.noteData += keyCount;
-		this.mustPress = (v < keyCount);
+		this.mustPress = (v > -1 && v < keyCount);
 		
 		if(!PlayState.isPixelStage)
 			loadNoteAnims();

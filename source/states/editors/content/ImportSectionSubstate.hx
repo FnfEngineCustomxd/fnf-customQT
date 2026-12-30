@@ -14,6 +14,7 @@ typedef ImportTarget = {notes:Array<Array<Float>>, times:Array<Float>, beats:Arr
 class ImportSectionSubstate extends MusicBeatSubstate
 {
 	var chart:SwagSong; // de aquí salen secciones, BPM y notas
+	var srcKeys:Int = 4; // keyCount del chart elegido (multi-key)
 	var extraEvents:Array<Dynamic> = []; // events.json opcional
 	var targetSec:Int;
 	var onImport:(ImportClip, Bool)->Void;
@@ -240,6 +241,7 @@ class ImportSectionSubstate extends MusicBeatSubstate
 				if (song.notes == null || song.notes.length == 0)
 					throw 'no tiene secciones';
 				chart = song;
+				srcKeys = Song.getKeyCount(song);
 				cacheSource();
 				extraEvents = [];
 				first = last = viewSec = Std.int(Math.min(targetSec, song.notes.length - 1));
@@ -305,10 +307,10 @@ class ImportSectionSubstate extends MusicBeatSubstate
 				for (note in section.sectionNotes)
 				{
 					var lane:Int = Std.int(note[1]);
-					if (lane < 0 || (side == 1 && lane > 3) || (side == 2 && lane < 4)) continue;
+					if (lane < 0 || (side == 1 && lane >= srcKeys) || (side == 2 && lane < srcKeys)) continue;
 					if (!inRange(beatAt(note[0]))) continue;
 					var data:Array<Dynamic> = note.copy();
-					if (swap) data[1] = (lane + 4) % 8;
+					if (swap) data[1] = lane < srcKeys ? lane + srcKeys : lane - srcKeys;
 					add(clip.notes, data, data[2]);
 				}
 		if (useEvents)
@@ -389,7 +391,11 @@ class ImportSectionSubstate extends MusicBeatSubstate
 	}
 
 	function affected(lane:Int, destSide:Int):Bool
-		return destSide == 0 || (lane < 4) == (destSide == 1);
+	{
+		// Lados segun el keyCount de TU cancion (multi-key), igual que importClip
+		var myKeys:Int = Song.getKeyCount(PlayState.SONG);
+		return destSide == 0 || (lane < myKeys) == (destSide == 1);
+	}
 
 	// Izquierda: lo que copias. Derecha: cómo quedará tu canción (gris = ya estaba)
 	function drawViews(clip:ImportClip, times:Array<Float>)

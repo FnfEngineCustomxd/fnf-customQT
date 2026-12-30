@@ -1478,8 +1478,13 @@ class PlayState extends MusicBeatState
 
 				if (!skipArrowStartTween)
 				{
-					notes.forEachAlive(function(note:Note)
+					// PERF: plain loop instead of forEachAlive closure.
+					var countdownNoteIdx:Int = notes.length - 1;
+					while (countdownNoteIdx >= 0)
 					{
+						var note:Note = notes.members[countdownNoteIdx--];
+						if (note == null || !note.exists || !note.alive)
+							continue;
 						if (ClientPrefs.data.opponentStrums || note.mustPress)
 						{
 							note.copyAlpha = false;
@@ -1487,7 +1492,7 @@ class PlayState extends MusicBeatState
 							if (ClientPrefs.data.middleScroll && !note.mustPress)
 								note.alpha *= 0.35;
 						}
-					});
+					}
 				}
 
 				stagesFunc(function(stage:BaseStage) stage.countdownTick(tick, swagCounter));
@@ -2450,7 +2455,7 @@ override public function update(elapsed:Float)
 			// don't build the args array / indexOf when there are no Lua scripts
 			if (luaArray != null && luaArray.length > 0)
 				callOnLuas('onSpawnNote', [
-					notes.members.indexOf(dunceNote),
+					0, // recién insertada en notes[0]
 					dunceNote.noteData,
 					dunceNote.noteType,
 					dunceNote.isSustainNote,
@@ -2491,6 +2496,7 @@ override public function update(elapsed:Float)
 					var noteIdx:Int = notes.length - 1;
 					while (noteIdx >= 0)
 					{
+						var currentNoteIdx:Int = noteIdx;
 						var daNote:Note = notes.members[noteIdx--];
 						if (daNote == null || !daNote.exists || !daNote.alive)
 							continue;
@@ -2508,10 +2514,10 @@ override public function update(elapsed:Float)
 								&& !daNote.blockHit
 								&& daNote.canBeHit
 								&& (daNote.isSustainNote || daNote.strumTime <= Conductor.songPosition))
-								goodNoteHit(daNote);
+								goodNoteHit(daNote, currentNoteIdx);
 						}
 						else if (daNote.wasGoodHit && !daNote.hitByOpponent && !daNote.ignoreNote)
-							opponentNoteHit(daNote);
+							opponentNoteHit(daNote, currentNoteIdx);
 
 						if (daNote.isSustainNote && strum.sustainReduce)
 							daNote.clipToStrumNote(strum);
@@ -2520,7 +2526,7 @@ override public function update(elapsed:Float)
 						if (Conductor.songPosition - daNote.strumTime > noteKillOffset)
 						{
 							if (daNote.mustPress && !cpuControlled && !daNote.ignoreNote && !endingSong && (daNote.tooLate || !daNote.wasGoodHit))
-								noteMiss(daNote);
+								noteMiss(daNote, currentNoteIdx);
 
 							daNote.active = daNote.visible = false;
 							invalidateNote(daNote);
@@ -3277,11 +3283,14 @@ public function endSong()
 	// Should kill you if you tried to cheat
 	if (!startingSong)
 	{
-		notes.forEachAlive(function(daNote:Note)
+		// PERF: plain loop instead of forEachAlive closure.
+		var endNoteIdx:Int = notes.length - 1;
+		while (endNoteIdx >= 0)
 		{
-			if (daNote.strumTime < songLength - Conductor.safeZoneOffset)
+			var noteToCheck:Note = notes.members[endNoteIdx--];
+			if (noteToCheck != null && noteToCheck.exists && noteToCheck.alive && noteToCheck.strumTime < songLength - Conductor.safeZoneOffset)
 				health -= 0.05 * healthLoss;
-		});
+		}
 		for (i in unspawnHead...unspawnNotes.length)
 		{
 			var daNote:Note = unspawnNotes[i];
@@ -3901,9 +3910,13 @@ private function keyPressed(key:Int)
 
 	// obtain the two best notes the player can hit (single pass, no array/closure allocation)
 	var funnyNote:Note = null; // front note
+	var funnyIndex:Int = -1;
 	var doubleNote:Note = null; // second best
-	for (n in notes.members)
+	var doubleIndex:Int = -1;
+	var noteCount:Int = notes.length;
+	for (i in 0...noteCount)
 	{
+		var n:Note = notes.members[i];
 		if (n == null || n.isSustainNote || n.noteData != key || !n.mustPress || !n.canBeHit || n.tooLate || n.wasGoodHit || n.blockHit
 			|| strumsBlocked[n.noteData])
 			continue;
@@ -3911,10 +3924,15 @@ private function keyPressed(key:Int)
 		if (funnyNote == null || sortHitNotes(n, funnyNote) < 0)
 		{
 			doubleNote = funnyNote;
+			doubleIndex = funnyIndex;
 			funnyNote = n;
+			funnyIndex = i;
 		}
 		else if (doubleNote == null || sortHitNotes(n, doubleNote) < 0)
+		{
 			doubleNote = n;
+			doubleIndex = i;
+		}
 	}
 
 	if (funnyNote != null)
@@ -3923,14 +3941,19 @@ private function keyPressed(key:Int)
 		{
 			// if the note has a 0ms distance (is on top of the current note), kill it
 			if (Math.abs(doubleNote.strumTime - funnyNote.strumTime) < 1.0)
+			{
 				invalidateNote(doubleNote);
+				if (doubleIndex >= 0 && doubleIndex < funnyIndex)
+					funnyIndex--;
+			}
 			else if (doubleNote.strumTime < funnyNote.strumTime)
 			{
 				// replace the note if its ahead of time (or at least ensure "doubleNote" is ahead)
 				funnyNote = doubleNote;
+				funnyIndex = doubleIndex;
 			}
 		}
-		goodNoteHit(funnyNote);
+		goodNoteHit(funnyNote, funnyIndex);
 	}
 	else
 	{
@@ -4075,9 +4098,15 @@ private function keysCheck():Void
 	{
 		if (notes.length > 0)
 		{
-			for (n in notes)
-			{ // I can't do a filter here, that's kinda awesome
-				var canHit:Bool = (n != null && !strumsBlocked[n.noteData] && n.canBeHit && n.mustPress && !n.tooLate && !n.wasGoodHit && !n.blockHit);
+			var holdIdx:Int = 0;
+			while (holdIdx < notes.length)
+			{
+				var currentNoteIdx:Int = holdIdx;
+				var n:Note = notes.members[holdIdx++];
+				// I can't do a filter here, that's kinda awesome
+				if (n == null)
+					continue;
+				var canHit:Bool = (!strumsBlocked[n.noteData] && n.canBeHit && n.mustPress && !n.tooLate && !n.wasGoodHit && !n.blockHit);
 
 				if (guitarHeroSustains)
 					canHit = canHit && n.parent != null && n.parent.wasGoodHit;
@@ -4090,7 +4119,7 @@ private function keysCheck():Void
 						released = false;
 
 					if (!released)
-						goodNoteHit(n);
+						goodNoteHit(n, currentNoteIdx);
 				}
 			}
 		}
@@ -4111,7 +4140,15 @@ private function keysCheck():Void
 				keyReleased(i);
 }
 
-function noteMiss(daNote:Note):Void
+/** Usa el índice conocido si sigue siendo válido; solo recurre a indexOf si la nota se movió. */
+function resolveNoteIndex(note:Note, hint:Int = -1):Int
+{
+	if (hint >= 0 && hint < notes.length && notes.members[hint] == note)
+		return hint;
+	return notes.members.indexOf(note);
+}
+
+function noteMiss(daNote:Note, noteIndex:Int = -1):Void
 { // You didn't hit the key and let it go offscreen, also used by Hurt Notes
 	// Dupe note remove (plain reverse loop: same order as forEachAlive, no closure allocation)
 	var dupeIdx:Int = notes.length - 1;
@@ -4139,7 +4176,7 @@ function noteMiss(daNote:Note):Void
 	#if LUA_ALLOWED
 	if (luaArray != null && luaArray.length > 0)
 		result = callOnLuas('noteMiss', [
-			notes.members.indexOf(daNote),
+			resolveNoteIndex(daNote, noteIndex),
 			daNote.noteData,
 			daNote.noteType,
 			daNote.isSustainNote
@@ -4274,13 +4311,13 @@ function noteMissCommon(direction:Int, note:Note = null)
 		customRating.miss();
 }
 
-function opponentNoteHit(note:Note):Void
+function opponentNoteHit(note:Note, noteIndex:Int = -1):Void
 {
 	var result:Dynamic = LuaUtils.Function_Continue;
 	#if LUA_ALLOWED
 	if (luaArray != null && luaArray.length > 0)
 		result = callOnLuas('opponentNoteHitPre', [
-			notes.members.indexOf(note),
+			resolveNoteIndex(note, noteIndex),
 			Math.abs(note.noteData),
 			note.noteType,
 			note.isSustainNote
@@ -4336,7 +4373,7 @@ function opponentNoteHit(note:Note):Void
 	#if LUA_ALLOWED
 	if (luaArray != null && luaArray.length > 0)
 		result = callOnLuas('opponentNoteHit', [
-			notes.members.indexOf(note),
+			resolveNoteIndex(note, noteIndex),
 			Math.abs(note.noteData),
 			note.noteType,
 			note.isSustainNote
@@ -4351,7 +4388,7 @@ function opponentNoteHit(note:Note):Void
 		invalidateNote(note);
 }
 
-public function goodNoteHit(note:Note):Void
+public function goodNoteHit(note:Note, noteIndex:Int = -1):Void
 {
 	if (note.wasGoodHit)
 		return;
@@ -4365,7 +4402,7 @@ public function goodNoteHit(note:Note):Void
 	var result:Dynamic = LuaUtils.Function_Continue;
 	#if LUA_ALLOWED
 	if (luaArray != null && luaArray.length > 0)
-		result = callOnLuas('goodNoteHitPre', [notes.members.indexOf(note), leData, leType, isSus]);
+		result = callOnLuas('goodNoteHitPre', [resolveNoteIndex(note, noteIndex), leData, leType, isSus]);
 	#end
 	if (result != LuaUtils.Function_Stop && result != LuaUtils.Function_StopHScript && result != LuaUtils.Function_StopAll)
 		result = callOnHScript('goodNoteHitPre', [note]);
@@ -4472,7 +4509,7 @@ public function goodNoteHit(note:Note):Void
 			}
 		}
 
-		noteMiss(note);
+		noteMiss(note, noteIndex);
 		if (!note.noteSplashData.disabled && !note.isSustainNote)
 			spawnNoteSplashOnNote(note);
 	}
@@ -4481,7 +4518,7 @@ public function goodNoteHit(note:Note):Void
 	var result:Dynamic = LuaUtils.Function_Continue;
 	#if LUA_ALLOWED
 	if (luaArray != null && luaArray.length > 0)
-		result = callOnLuas('goodNoteHit', [notes.members.indexOf(note), leData, leType, isSus]);
+		result = callOnLuas('goodNoteHit', [resolveNoteIndex(note, noteIndex), leData, leType, isSus]);
 	#end
 	if (result != LuaUtils.Function_Stop && result != LuaUtils.Function_StopHScript && result != LuaUtils.Function_StopAll)
 		callOnHScript('goodNoteHit', [note]);

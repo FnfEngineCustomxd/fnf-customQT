@@ -8,12 +8,25 @@ import openfl.utils.AssetType;
  */
 class KBSounds
 {
+	/** Categorías: al reproducir una, se corta la anterior de la misma categoría. */
+	public static inline var CAT_ALERT:String = 'alert';
+	public static inline var CAT_ATTACK:String = 'attack';
+
 	var sounds:Map<String, FlxSound> = [];
+	var active:Map<String, FlxSound> = new Map();
 
 	public function new() {}
 
 	public static function exists(path:String):Bool
 		return Paths.fileExists('sounds/$path.${Paths.SOUND_EXT}', AssetType.SOUND);
+
+	/** PlaybackRate -> pitch seguro (evita 0, negativos o valores absurdos). */
+	public static function pitchFromRate(rate:Float):Float
+	{
+		if (Math.isNaN(rate) || rate <= 0)
+			return 1;
+		return Math.max(0.5, Math.min(3.0, rate));
+	}
 
 	public function preload(paths:Array<String>):Void
 		for (path in paths)
@@ -33,7 +46,13 @@ class KBSounds
 		return snd;
 	}
 
-	public function play(path:String, volume:Float = 1):Void
+	/**
+	 * Reproduce el sonido con el pitch indicado.
+	 * Reutiliza el mismo FlxSound por ruta y lo reinicia desde 0: no se
+	 * duplica ni deja cola. Si hay categoría, corta el sonido anterior de
+	 * esa categoría (alertas o sierras) antes de empezar.
+	 */
+	public function play(path:String, volume:Float = 1, rate:Float = 1, category:String = ''):Void
 	{
 		var snd:FlxSound = get(path);
 		if (snd == null)
@@ -41,7 +60,22 @@ class KBSounds
 			trace('KB: falta el sonido $path');
 			return;
 		}
+
+		if (category != '')
+		{
+			var prev:FlxSound = active.get(category);
+			if (prev != null && prev != snd)
+				prev.stop();
+			active.set(category, snd);
+		}
+
+		// Parar antes de tocar el pitch: cambiar el pitch de un canal vivo y
+		// reiniciar justo después puede dejar el canal viejo sonando distinto.
+		snd.stop();
 		snd.volume = volume;
+		#if FLX_PITCH
+		snd.pitch = pitchFromRate(rate);
+		#end
 		snd.play(true);
 	}
 
@@ -54,5 +88,6 @@ class KBSounds
 			snd.destroy();
 		}
 		sounds.clear();
+		active.clear();
 	}
 }

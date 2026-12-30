@@ -95,7 +95,8 @@ class ChartingState extends MusicBeatState implements PsychUIEventHandler.PsychU
 		['Target Camera', "Focus camera on the specific point.\nThis will also lock the camera (like Camera Follow Pos)\n\nValue1:character to focus\nValue2: separated with ',' x, y, duration, ease"]
 	];
 	
-	public static var keysArray:Array<FlxKey> = [ONE, TWO, THREE, FOUR, FIVE, SIX, SEVEN, EIGHT]; //Used for Vortex Editor
+	//Used for Vortex Editor: the first `keyCount` keys place player lanes, the rest place opponent lanes
+	public static var keysArray:Array<FlxKey> = [ONE, TWO, THREE, FOUR, FIVE, SIX, SEVEN, EIGHT, NINE, ZERO, T, U, I, O, P, G, H, B];
 	public static var SHOW_EVENT_COLUMN = true;
 	public static var GRID_COLUMNS_PER_PLAYER = 4;
 	public static var GRID_PLAYERS = 2;
@@ -734,6 +735,11 @@ class ChartingState extends MusicBeatState implements PsychUIEventHandler.PsychU
 		PlayState.SONG.keyCount = newCount;
 		Song.ensureMultiData(PlayState.SONG);
 		syncGridMetrics();
+
+		#if TOUCH_CONTROLS_ALLOWED
+		// El modo grabar se reconstruye con los nuevos carriles al volver a entrar
+		destroyRecorder();
+		#end
 
 		for (note in notes)
 		{
@@ -2252,6 +2258,7 @@ class ChartingState extends MusicBeatState implements PsychUIEventHandler.PsychU
 
 	var recMode:Bool = false;
 	var recBuilt:Bool = false;
+	var recLaneCount:Int = 4; // carriles del modo grabar (multi-key)
 	var recObjects:Array<FlxSprite> = [];
 	var recPads:Array<FlxSprite> = [];
 	var recButtons:Array<FlxSprite> = [];
@@ -2297,14 +2304,16 @@ class ChartingState extends MusicBeatState implements PsychUIEventHandler.PsychU
 
 		var colors:Array<FlxColor> = [0xFFC24B99, 0xFF00C8FF, 0xFF12C905, 0xFFF9393F];
 		var names:Array<String> = ['IZQ', 'ABAJO', 'ARRIBA', 'DER'];
-		var padW:Int = Std.int(FlxG.width / 4);
-		for (i in 0...4)
+		// Un pad por carril del chart (multi-key), no solo 4
+		recLaneCount = Math.max(4, getActiveKeyCount());
+		var padW:Int = Std.int(FlxG.width / recLaneCount);
+		for (i in 0...recLaneCount)
 		{
-			var pad = recSprite(i * padW + 3, FlxG.height - REC_PAD_H, padW - 6, REC_PAD_H - 3, colors[i]);
+			var pad = recSprite(i * padW + 3, FlxG.height - REC_PAD_H, padW - 6, REC_PAD_H - 3, colors[i % colors.length]);
 			pad.alpha = 0.3;
 			recPads.push(pad);
 			var name = recText(i * padW, FlxG.height - 60, padW, 30);
-			name.text = names[i];
+			name.text = i < names.length ? names[i] : Std.string(i + 1);
 		}
 
 		var btnW:Int = Std.int((FlxG.width - 8 * 9) / 8);
@@ -2321,6 +2330,26 @@ class ChartingState extends MusicBeatState implements PsychUIEventHandler.PsychU
 	function setRecorderVisible(visible:Bool)
 	{
 		for (obj in recObjects) obj.visible = visible;
+	}
+
+	// Destruye el modo grabar para que se reconstruya con otro numero de carriles
+	function destroyRecorder()
+	{
+		if(!recBuilt) return;
+		if(recTake.length > 0) commitTake();
+		recHolds.clear();
+		for (obj in recObjects)
+		{
+			remove(obj);
+			obj.destroy();
+		}
+		recObjects = [];
+		recPads = [];
+		recButtons = [];
+		recTexts = [];
+		recInfo = null;
+		recLine = null;
+		recBuilt = false;
 	}
 
 	function enterRecorder()
@@ -2486,7 +2515,7 @@ class ChartingState extends MusicBeatState implements PsychUIEventHandler.PsychU
 			var pos = touch.getViewPosition(camUI);
 			if(pos.y >= FlxG.height - REC_PAD_H)
 			{
-				var lane:Int = Std.int(FlxMath.bound(Math.floor(pos.x / (FlxG.width / 4)), 0, 3));
+				var lane:Int = Std.int(FlxMath.bound(Math.floor(pos.x / (FlxG.width / recLaneCount)), 0, recLaneCount - 1));
 				recPads[lane].alpha = 0.75;
 				if(music.playing) recordPress(lane, touch.touchPointID);
 			}
@@ -3338,13 +3367,13 @@ class ChartingState extends MusicBeatState implements PsychUIEventHandler.PsychU
 		loadSection();
 	}
 
-	// Vortex editor keys 1-4 map to player lanes 0-3, keys 5-8 to opponent lanes 0-3.
+	// Vortex editor: the first `keyCount` keys (1-9,0,T,U,I,O,P,G,H,B) place player lanes, the remaining ones place opponent lanes.
 	function vortexKeyToColumn(keyIndex:Int):Int
 	{
 		if(keyIndex < 0) return -1;
 		var keyCount:Int = getActiveKeyCount();
-		if(keyIndex < 4) return keyIndex < keyCount ? keyIndex : -1;
-		var oppLane:Int = keyIndex - 4;
+		if(keyIndex < keyCount) return keyIndex;
+		var oppLane:Int = keyIndex - keyCount;
 		if(oppLane >= keyCount) return -1;
 		return keyCount + oppLane;
 	}
@@ -3356,10 +3385,10 @@ class ChartingState extends MusicBeatState implements PsychUIEventHandler.PsychU
 
 		var daStrumTime:Float = note[0];
 		var keyCount:Int = getActiveKeyCount();
-		var daNoteData:Int = Std.int(note[1] % keyCount);
-		var gottaHitNote:Bool = (note[1] < keyCount);
+		var rawNoteData:Int = Std.int(note[1]);
+		var gottaHitNote:Bool = (rawNoteData > -1 && rawNoteData < keyCount);
 
-		var swagNote:MetaNote = new MetaNote(daStrumTime, daNoteData, note);
+		var swagNote:MetaNote = new MetaNote(daStrumTime, rawNoteData, note);
 		swagNote.mustPress = gottaHitNote;
 		swagNote.setSustainLength(note[2], cachedSectionCrochets[secNum] / 4, curZoom);
 		swagNote.gfNote = (section.gfSection && gottaHitNote == section.mustHitSection);
@@ -4134,7 +4163,7 @@ class ChartingState extends MusicBeatState implements PsychUIEventHandler.PsychU
 				{
 					for (note in selectedNotes)
 					{
-						if(note == null && !note.isEvent) continue;
+						if(note == null || note.isEvent) continue;
 						note.setSustainLength(note.sustainLength + (susLengthStepper.value - susLengthLastVal), Conductor.stepCrochet, curZoom);
 					}
 				}
@@ -5653,7 +5682,7 @@ class ChartingState extends MusicBeatState implements PsychUIEventHandler.PsychU
 						charterInput.onChange = function(old:String, cur:String) pack.metadata.charter = cur;
 
 						var diffs:Array<String> = pack.metadata.playData.difficulties;
-						if(diffs == null || diffs.length < 0) pack.metadata.playData.difficulties = diffs = ['easy', 'normal', 'hard'];
+						if(diffs == null || diffs.length < 1) pack.metadata.playData.difficulties = diffs = ['easy', 'normal', 'hard'];
 						difficultiesInput = new PsychUIInputText(textX, textY + 42, 160, diffs.join(', '), 8);
 						difficultiesInput.cameras = state.cameras;
 						difficultiesInput.forceCase = LOWER_CASE;
@@ -6505,9 +6534,11 @@ class ChartingState extends MusicBeatState implements PsychUIEventHandler.PsychU
 				{
 					trace('failsafe, cancel early and delete notes after this');
 					var changedSelected:Bool = false;
-					for(i in num...notes.length)
+					// Reverse loop so removing entries does not shift unvisited indices.
+					var i:Int = notes.length - 1;
+					while(i >= num)
 					{
-						var n = notes[num];
+						var n:MetaNote = notes[i];
 						if(n != null)
 						{
 							if(selectedNotes.contains(n))
@@ -6516,8 +6547,9 @@ class ChartingState extends MusicBeatState implements PsychUIEventHandler.PsychU
 								changedSelected = true;
 							}
 							notes.remove(n);
-							note.destroy();
+							n.destroy();
 						}
+						i--;
 					}
 					if(changedSelected) onSelectNote();
 					loadSection();
