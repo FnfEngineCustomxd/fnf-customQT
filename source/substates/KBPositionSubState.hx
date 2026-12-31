@@ -6,6 +6,7 @@ import flixel.text.FlxText;
 import flixel.util.FlxColor;
 import objects.Character;
 import objects.KBSkins;
+import haxe.rtti.Reflect;
 
 /**
  * Editor de posición de las alertas O de las sierras KB.
@@ -24,11 +25,14 @@ class KBPositionSubState extends MusicBeatSubstate
 	var startX:Float;
 	var startY:Float;
 	var freeAlert:Bool = false;
+	var freeSaw:Bool = false;
 	var dragging:Bool = false;
 	var lastX:Float = 0;
 	var lastY:Float = 0;
 	var holdTime:Float = 0;
 	var wait:Int = 5; // ignora el toque que abrió el menú
+	// Para alertas: nivel actual en preview (1..6)
+	var alertLevel:Int = 1;
 
 	public function new(moveSaw:Bool)
 	{
@@ -43,7 +47,6 @@ class KBPositionSubState extends MusicBeatSubstate
 	var uiCam:flixel.FlxCamera;
 	var stageCam:flixel.FlxCamera;
 	var bf:Character;
-	var freeSaw:Bool = false;
 	var sawState:String = 'prepare';
 	var replayWait:Float = 0;
 	var mouseWasVisible:Bool = false;
@@ -71,11 +74,23 @@ class KBPositionSubState extends MusicBeatSubstate
 			makeButton(FlxG.width - 420, FlxG.height - 140, 0xFF7040A0, 'PREPARE');
 			makeButton(FlxG.width - 210, FlxG.height - 140, 0xFFA04070, 'ATTACK');
 		}
+		else
+		{
+			// Selector de nivel de alerta (1..6)
+			makeButton(FlxG.width - 420, FlxG.height - 140, 0xFF7040A0, 'LEVEL-');
+			makeButton(FlxG.width - 210, FlxG.height - 140, 0xFF7040A0, 'LEVEL+');
+		}
 
 		makeButton(130, FlxG.height - 210, 0xFF2040A0, 'UP');
 		makeButton(30, FlxG.height - 140, 0xFF2040A0, 'LEFT');
 		makeButton(230, FlxG.height - 140, 0xFF2040A0, 'RIGHT');
 		makeButton(130, FlxG.height - 70, 0xFF2040A0, 'DOWN');
+		// Botones de escala (solo para alertas)
+		if (!moveSaw)
+		{
+			makeButton(FlxG.width - 840, FlxG.height - 140, 0xFF4080A0, 'SIZE-');
+			makeButton(FlxG.width - 840, FlxG.height - 70, 0xFF4080A0, 'SIZE+');
+		}
 		makeButton(FlxG.width - 630, FlxG.height - 70, 0xFFB02020, 'RESET');
 		makeButton(FlxG.width - 420, FlxG.height - 70, 0xFF606060, 'CANCEL');
 		makeButton(FlxG.width - 210, FlxG.height - 70, 0xFF208030, 'SAVE');
@@ -94,6 +109,21 @@ class KBPositionSubState extends MusicBeatSubstate
 			fitView();
 	}
 
+	/** Devuelve la escala guardada para el nivel de alerta dado (1..6). */
+	function getAlertScale(level:Int):Float
+	{
+		var prefs = ClientPrefs.data;
+		return switch (Std.int(Math.max(1, Math.min(6, level))))
+		{
+			case 1: prefs.kbAlertScale1;
+			case 2: prefs.kbAlertScale2;
+			case 3: prefs.kbAlertScale3;
+			case 4: prefs.kbAlertScale4;
+			case 5: prefs.kbAlertScale5;
+			default: prefs.kbAlertScale6;
+		};
+	}
+
 	function makeAlert():Void
 	{
 		var custom = KBSkins.load(KBSkins.ALERT);
@@ -102,17 +132,24 @@ class KBPositionSubState extends MusicBeatSubstate
 		if (freeAlert)
 		{
 			KBSkins.addAlertAnims(preview, custom, ['1', '2', '3', '4', '5', '6']);
-			preview.animation.play('1');
+			preview.animation.play(Std.string(alertLevel));
 			preview.animation.pause();
 			KBSkins.fit(preview, 450);
 		}
 		else if (preview.frames != null)
 		{
-			preview.scale.set(1.5, 1.5);
+			var scale:Float = getAlertScale(alertLevel);
+			preview.scale.set(scale, scale);
 			preview.updateHitbox();
 			preview.offset.set(0, 0);
+			// Animaciones por defecto para cada nivel
 			preview.animation.addByPrefix('1', 'kb_attack_animation_alert-single', 24, false);
-			preview.animation.play('1');
+			preview.animation.addByPrefix('2', 'kb_attack_animation_alert-double', 24, false);
+			preview.animation.addByPrefix('3', 'kb_attack_animation_alert-triple', 24, false);
+			preview.animation.addByPrefix('4', 'kb_attack_animation_alert-quad', 24, false);
+			preview.animation.addByPrefix('5', 'Attack_alert-QN', 24, false);
+			preview.animation.addByPrefix('6', 'Attack_alert-DS', 24, false);
+			preview.animation.play(Std.string(alertLevel));
 			preview.animation.pause();
 		}
 		else
@@ -280,11 +317,41 @@ class KBPositionSubState extends MusicBeatSubstate
 		if (moveSaw)
 			placeSaw(x, y);
 		else if (freeAlert)
+		{
+			// Cambiar animación al nivel actual
+			if (preview.animation.getByName(Std.string(alertLevel)) != null)
+			{
+				preview.animation.play(Std.string(alertLevel));
+				preview.animation.pause();
+			}
 			KBSkins.placeAlert(preview);
-		else
+		}
+		else if (preview.frames != null)
+		{
+			// Cambiar animación y escala al nivel actual
+			if (preview.animation.getByName(Std.string(alertLevel)) != null)
+			{
+				preview.animation.play(Std.string(alertLevel));
+				preview.animation.pause();
+			}
+			var scale:Float = getAlertScale(alertLevel);
+			preview.scale.set(scale, scale);
+			preview.updateHitbox();
 			preview.setPosition(FlxG.width - 770 + x, 205 + y);
+		}
 
-		info.text = (moveSaw ? 'MOVE SAWBLADES - ' + (sawState == 'fire' ? 'ATTACK' : 'PREPARE') : 'MOVE ALERTS') + '\nDrag anywhere or use the buttons.\nX: ${Std.int(x)}   Y: ${Std.int(y)}';
+		var levelInfo:String = '';
+		var scaleInfo:String = '';
+		if (!moveSaw)
+		{
+			levelInfo = '\nLevel: ${alertLevel} (LEVEL+/- to change)';
+			if (!freeAlert)
+			{
+				var scale:Float = getAlertScale(alertLevel);
+				scaleInfo = '\nScale: ${scale} (SIZE+/- to change)';
+			}
+		}
+		info.text = (moveSaw ? 'MOVE SAWBLADES - ' + (sawState == 'fire' ? 'ATTACK' : 'PREPARE') : 'MOVE ALERTS') + levelInfo + scaleInfo + '\nDrag anywhere or use the buttons.\nX: ${Std.int(x)}   Y: ${Std.int(y)}';
 	}
 
 	function setOffsets(x:Float, y:Float):Void
@@ -405,12 +472,47 @@ class KBPositionSubState extends MusicBeatSubstate
 				case 'DOWN': move(0, step);
 				case 'PREPARE': if (justPressed) showSaw('prepare');
 				case 'ATTACK': if (justPressed) showSaw('fire');
+				case 'LEVEL-':
+					if (!moveSaw && justPressed)
+					{
+						alertLevel = Math.max(1, alertLevel - 1);
+						refresh();
+					}
+				case 'LEVEL+':
+					if (!moveSaw && justPressed)
+					{
+						alertLevel = Math.min(6, alertLevel + 1);
+						refresh();
+					}
+				case 'SIZE-':
+					if (!moveSaw && justPressed)
+					{
+						var field:String = 'kbAlertScale${alertLevel}';
+						Reflect.setField(ClientPrefs.data, field, Math.max(0.1, Reflect.field(ClientPrefs.data, field) - 0.1));
+						refresh();
+					}
+				case 'SIZE+':
+					if (!moveSaw && justPressed)
+					{
+						var field:String = 'kbAlertScale${alertLevel}';
+						Reflect.setField(ClientPrefs.data, field, Math.min(3.0, Reflect.field(ClientPrefs.data, field) + 0.1));
+						refresh();
+					}
 				case 'RESET':
 					if (justPressed)
 					{
 						setOffsets(0, 0);
+						if (!moveSaw)
+						{
+							// Reset all alert scales to default
+							for (i in 1...7)
+								Reflect.setField(ClientPrefs.data, 'kbAlertScale${i}', 1.5);
+							alertLevel = 1;
+						}
 						if (moveSaw)
 							fitView();
+						else
+							refresh();
 					}
 				case 'CANCEL': if (justPressed) exit(false);
 				case 'SAVE': if (justPressed) exit(true);

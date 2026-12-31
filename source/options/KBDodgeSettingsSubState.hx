@@ -52,6 +52,21 @@ class KBDodgeSettingsSubState extends BaseOptionsMenu
 		option.decimals = 1;
 		addOption(option);
 
+		// Escalas por nivel de alerta (1..6)
+		for (i in 1...7)
+		{
+			var opt:Option = new Option('Alert Level $i Size',
+				'Size multiplier for alert level $i (quintuple=5, sixtuple=6).\n1.0 = original size, 1.5 = default KB size.',
+				'kbAlertScale$i',
+				PERCENT);
+			opt.scrollSpeed = 1.6;
+			opt.minValue = 0.1;
+			opt.maxValue = 3.0;
+			opt.changeValue = 0.1;
+			opt.decimals = 1;
+			addOption(opt);
+		}
+
 		var option:Option = new Option('Show Alerts',
 			'If unchecked, the alert images are hidden (you still hear them).',
 			'kbAlertVisible',

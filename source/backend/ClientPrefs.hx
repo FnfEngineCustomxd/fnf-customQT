@@ -78,6 +78,14 @@ import states.InitState;
 	public var kbAlertY:Float = 0;
 	public var kbSawX:Float = 0;
 	public var kbSawY:Float = 0;
+
+	// Tamaño independiente por nivel de alerta (1..6). 1 = original, >1 más grande, <1 más pequeño.
+	public var kbAlertScale1:Float = 1.5;
+	public var kbAlertScale2:Float = 1.5;
+	public var kbAlertScale3:Float = 1.5;
+	public var kbAlertScale4:Float = 1.5;
+	public var kbAlertScale5:Float = 1.5;
+	public var kbAlertScale6:Float = 1.5;
 	public var kbHitLimit:Int = 8; // última opción elegida en el menú "Sawblade Hits Limit"
 	public var cheatsUnlocked:Bool = false;
 	public var cheatAutoDodge:Bool = false;

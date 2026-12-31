@@ -124,11 +124,21 @@ class KBDodge extends FlxBasic
 
 		alert5 = makeAlert(pickImage('hazard/qt-port/Attack_alert_QUINTU', 'hazard/qt-port/attack_alert_QUINTUPLE'));
 		if (alert5.frames != null)
+		{
+			var scale5:Float = getAlertScale(5);
+			alert5.scale.set(scale5, scale5);
+			alert5.updateHitbox();
 			alert5.animation.addByPrefix('5', 'Attack_alert-QN', 24, false);
+		}
 
 		alert6 = makeAlert(pickImage('hazard/qt-port/Attack_alert_SEXT', 'hazard/qt-port/attack_alert_SIXTUPLE'));
 		if (alert6.frames != null)
+		{
+			var scale6:Float = getAlertScale(6);
+			alert6.scale.set(scale6, scale6);
+			alert6.updateHitbox();
 			alert6.animation.addByPrefix('6', 'Attack_alert-DS', 24, false);
+		}
 
 		saw = new FlxSprite(-860, 630);
 		if (ClientPrefs.data.kbSawVisible)
@@ -190,13 +200,28 @@ class KBDodge extends FlxBasic
 		spr.frames = custom != null ? custom : Paths.getSparrowAtlas(path);
 		if (spr.frames != null)
 		{
-			spr.scale.set(1.5, 1.5);
+			spr.scale.set(1.5, 1.5); // base scale, will be overridden per-level in showAlert
 			spr.updateHitbox();
 			spr.antialiasing = ClientPrefs.data.antialiasing;
 		}
 		spr.cameras = [game.camHUD];
 		spr.visible = false;
 		return spr;
+	}
+
+	/** Devuelve la escala guardada para el nivel de alerta dado (1..6). */
+	function getAlertScale(level:Int):Float
+	{
+		var prefs = ClientPrefs.data;
+		return switch (Std.int(Math.max(1, Math.min(6, level))))
+		{
+			case 1: prefs.kbAlertScale1;
+			case 2: prefs.kbAlertScale2;
+			case 3: prefs.kbAlertScale3;
+			case 4: prefs.kbAlertScale4;
+			case 5: prefs.kbAlertScale5;
+			default: prefs.kbAlertScale6;
+		};
 	}
 
 	// Usa la ruta del Lua y, si no existe, la que usa KBDodge2
@@ -367,7 +392,12 @@ class KBDodge extends FlxBasic
 		{
 			target.visible = true;
 			if (!freeAlert)
+			{
 				target.offset.set(ALERT_OFFSETS[level - 1][0], ALERT_OFFSETS[level - 1][1]);
+				var scale:Float = getAlertScale(level);
+				target.scale.set(scale, scale);
+				target.updateHitbox();
+			}
 			target.animation.play(Std.string(level), true);
 			if (customAlert != null)
 				alertHide.start(KBSkins.showTime(target, 0.6) / game.playbackRate, function(_) target.visible = false);
