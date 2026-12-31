@@ -1,6 +1,8 @@
 local curState = 0
 local ultimaTele = -1000 -- para no pisar un streetTV puesto a la vez
 local ruta = 'hazard/qt-port/stage/'
+local ERROR_FPS = 30 -- fps del spritesheet error404 (1057 frames = ~35s)
+local errorAnimado = true -- se lee de Visuals > Animated 404 Screen
 local teles = {
     'idle', 'instructions', 'gl', 'alert', 'watch', 'eye', 'error',
     '404', 'drop', 'heart', 'sus', 'eyeLeft', 'eyeRight'
@@ -23,15 +25,30 @@ local function tele(anim)
 end
 
 function onCreate()
-    for _, img in ipairs({'streetBackError', 'streetError', 'streetFrontError', 'TV_V5', 'Gas_Release'}) do
+    errorAnimado = getPropertyFromClass('backend.ClientPrefs', 'data.error404Anim') ~= false
+    for _, img in ipairs({'streetBackError', errorAnimado and 'error404' or 'streetError', 'streetFrontError', 'TV_V5', 'Gas_Release'}) do
         precacheImage(ruta .. img)
     end
 
     -- El orden importa: lo ultimo queda encima
     fondo('streetBG', 'streetBack', -750, -145, 1, true)
     fondo('streetBackError', 'streetBackError', -750, -145, 1, false)
-    fondo('streetError', 'streetError', -750, -145, 1, false)
-    setProperty('streetError.antialiasing', false)
+
+    if errorAnimado then
+        -- Error 404 animado: reemplaza a streetError (frames de 640x360, x4 = 2560x1440)
+        makeAnimatedLuaSprite('streetError', ruta .. 'error404', -750, -165)
+        addAnimationByPrefix('streetError', 'error404', 'error404', ERROR_FPS, true)
+        scaleObject('streetError', 4, 4)
+        setScrollFactor('streetError', 0.95, 0.95)
+        setProperty('streetError.antialiasing', false)
+        setProperty('streetError.visible', false)
+        addLuaSprite('streetError', false)
+    else
+        -- Error 404 normal (imagen estatica, como antes)
+        fondo('streetError', 'streetError', -750, -145, 1, false)
+        setProperty('streetError.antialiasing', false)
+    end
+
     fondo('streetGround', 'streetFront', -820, 720, 1.15, true)
     fondo('streetFrontError', 'streetFrontError', -820, 710, 1.15, false)
 
@@ -61,6 +78,9 @@ function onCreate()
             addAnimationByPrefix(g[1], 'burstALT', 'Gas_Release', 49, false)
             addAnimationByPrefix(g[1], 'burstFAST', 'Gas_Release', 76, false)
             scaleObject(g[1], 2.5, 2.5)
+            -- updateHitbox centra el offset; se regresa a 0 para que el gas quede en las esquinas inferiores
+            setProperty(g[1] .. '.offset.x', 0)
+            setProperty(g[1] .. '.offset.y', 0)
             setScrollFactor(g[1], 0, 0)
             setProperty(g[1] .. '.angle', g[3])
             setProperty(g[1] .. '.alpha', 0.001)
@@ -85,6 +105,7 @@ local function cambiarFondo(estado)
     if estado == 1 then
         cameraShake('game', 0.005, 0.2)
     elseif estado == 2 then
+        if errorAnimado then playAnim('streetError', 'error404', true) end
         cameraShake('game', 0.01, 0.5)
     end
 end

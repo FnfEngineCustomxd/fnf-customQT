@@ -146,6 +146,7 @@ import states.InitState;
 	public var showMs:Bool = false;
 	public var safeScripts:Bool = true;
 	public var windowEffect:Bool = true; // efecto visual de "modo ventana" en el error 404
+	public var error404Anim:Bool = true; // animacion del error 404 en los stages street (false = imagen estatica)
 	public var watermark:Bool = true;
 	public var usePSliceFolder:Bool = false; // false = carpeta .QT+
 	public var oldChartEditor:Bool = false; // usa la interfaz anterior del Chart Editor

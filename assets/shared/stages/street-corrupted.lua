@@ -1,9 +1,11 @@
 local curState = 0
+local errorAnimado = true -- se lee de Visuals > Animated 404 Screen
 
 function onCreate()
     -- Variables de rutas específicas para el stage corrupted
     local stagePath = 'hazard/qt-port/stage-corrupted/'
     local gasPath = stagePath .. 'Gas_Release'
+    errorAnimado = getPropertyFromClass('backend.ClientPrefs', 'data.error404Anim') ~= false
 
     -- 1. FONDO Y SUELO BASE
     makeLuaSprite('streetBG', stagePath .. 'streetBack', -750, -145)
@@ -18,24 +20,41 @@ function onCreate()
     setProperty('streetBackError.visible', false)
     addLuaSprite('streetBackError', false)
 
-    makeLuaSprite('streetError', stagePath .. 'streetError', -750, -145)
-    setProperty('streetError.visible', false)
-    addLuaSprite('streetError', false)
+    if errorAnimado then
+        -- Error 404 animado (spritesheet compartido): frames de 640x360, x4 = 2560x1440
+        makeAnimatedLuaSprite('streetError', 'hazard/qt-port/stage/error404', -750, -165)
+        addAnimationByPrefix('streetError', 'error404', 'error404', 30, true)
+        scaleObject('streetError', 4, 4)
+        setScrollFactor('streetError', 0.95, 0.95)
+        setProperty('streetError.antialiasing', false)
+        setProperty('streetError.visible', false)
+        addLuaSprite('streetError', false)
+    else
+        -- Error 404 normal (imagen estatica del stage corrupted)
+        makeLuaSprite('streetError', stagePath .. 'streetError', -750, -145)
+        setScrollFactor('streetError', 0.95, 0.95)
+        setProperty('streetError.antialiasing', false)
+        setProperty('streetError.visible', false)
+        addLuaSprite('streetError', false)
+    end
 
     makeLuaSprite('streetFrontError', stagePath .. 'streetFrontError', -820, 710)
     scaleObject('streetFrontError', 1.15, 1.15)
     setProperty('streetFrontError.visible', false)
     addLuaSprite('streetFrontError', false)
 
-    -- 3. GAS RELEASE (Bucle para optimizar código)
-    for _, tag in ipairs({'gasLeft', 'gasRight'}) do
-        makeAnimatedLuaSprite(tag, gasPath, (tag == 'gasLeft' and -550 or 950), 450)
+    -- 3. GAS RELEASE (mismo acomodo que en los otros stages de calle)
+    for _, g in ipairs({{'gasLeft', -880, -31}, {'gasRight', 920, 31}}) do
+        local tag = g[1]
+        makeAnimatedLuaSprite(tag, gasPath, g[2], -100)
         addAnimationByPrefix(tag, 'release', 'Gas_Release', 24, false)
-        scaleObject(tag, 2.2, 2.2)
+        scaleObject(tag, 2.5, 2.5)
+        setProperty(tag .. '.offset.x', 0)
+        setProperty(tag .. '.offset.y', 0)
         setProperty(tag .. '.visible', false)
-        setProperty(tag .. '.flipX', (tag == 'gasRight'))
-        setScrollFactor(tag, 1.1, 1.1)
-        addLuaSprite(tag, false)
+        setScrollFactor(tag, 0, 0)
+        setProperty(tag .. '.angle', g[3])
+        addLuaSprite(tag, true)
     end
 
     -- 4. TV (Ruta compartida con el stage normal)
@@ -67,7 +86,10 @@ function updateCorruptedStage()
     setProperty('streetGround.visible', (curState ~= 2))
 
     playAnim('streetTv', ({[0] = 'idle', [1] = 'alert', [2] = '404'})[curState] or 'idle', true)
-    if curState == 2 then triggerGas() end
+    if curState == 2 then
+        if errorAnimado then playAnim('streetError', 'error404', true) end
+        triggerGas()
+    end
 end
 
 function triggerGas()

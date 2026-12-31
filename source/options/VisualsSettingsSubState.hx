@@ -259,6 +259,11 @@ class VisualsSettingsSubState extends BaseOptionsMenu
 			'windowEffect',
 			BOOL));
 
+		addOption(new Option('Animated 404 Screen',
+			'If checked, the 404 error screen in the street stages is animated.\nUncheck to use the normal static image (saves memory).\nApplies the next time you enter a song.',
+			'error404Anim',
+			BOOL));
+
 		super();
 		add(notes);
 		add(splashes);

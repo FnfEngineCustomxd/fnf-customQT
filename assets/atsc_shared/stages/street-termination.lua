@@ -1,16 +1,28 @@
 local curState = 0
+local errorAnimado = false -- se lee de Visuals > Animated 404 Screen
 function onCreate()
     if songName == 'Termination' or songName == 'Termination-Classic' then
-        precacheImage('hazard/qt-port/stage/streetError')
+        errorAnimado = getPropertyFromClass('backend.ClientPrefs', 'data.error404Anim') ~= false
+        precacheImage(errorAnimado and 'hazard/qt-port/stage/error404' or 'hazard/qt-port/stage/streetError')
         precacheImage('hazard/qt-port/stage/streetFrontError')
         precacheImage('hazard/qt-port/stage/streetBackError')
 
         makeLuaSprite('streetBackError','hazard/qt-port/stage/streetBackError',-750,-145)
         setScrollFactor('streetBackError',0.95,0.95)
 
-        makeLuaSprite('streetError','hazard/qt-port/stage/streetError',-750,-145)
-        setProperty('streetError.antialiasing',false)
-        setScrollFactor('streetError',0.95,0.95)
+        if errorAnimado then
+            -- Error 404 animado: reemplaza a streetError (frames de 640x360, x4 = 2560x1440)
+            makeAnimatedLuaSprite('streetError','hazard/qt-port/stage/error404',-750,-165)
+            addAnimationByPrefix('streetError','error404','error404',30,true)
+            scaleObject('streetError',4,4)
+            setProperty('streetError.antialiasing',false)
+            setScrollFactor('streetError',0.95,0.95)
+        else
+            -- Error 404 normal (imagen estatica, como antes)
+            makeLuaSprite('streetError','hazard/qt-port/stage/streetError',-750,-145)
+            setProperty('streetError.antialiasing',false)
+            setScrollFactor('streetError',0.95,0.95)
+        end
 
         makeLuaSprite('streetFrontError','hazard/qt-port/stage/streetFrontError',-820,710)
         scaleObject('streetFrontError',1.15,1.15)
@@ -113,6 +125,7 @@ function onEvent(name,v1,v2)
             elseif state == 2 then
                 addLuaSprite('streetError',false)
                 setObjectOrder('streetError',getObjectOrder('streetBG'))
+                if errorAnimado then playAnim('streetError','error404',true) end
                 addLuaSprite('streetFrontError',false)
                 setObjectOrder('streetFrontError',getObjectOrder('streetGround'))
             end
