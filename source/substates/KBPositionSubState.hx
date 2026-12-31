@@ -6,7 +6,7 @@ import flixel.text.FlxText;
 import flixel.util.FlxColor;
 import objects.Character;
 import objects.KBSkins;
-import haxe.rtti.Reflect;
+import haxe.Reflect;
 
 /**
  * Editor de posición de las alertas O de las sierras KB.
@@ -475,13 +475,13 @@ class KBPositionSubState extends MusicBeatSubstate
 				case 'LEVEL-':
 					if (!moveSaw && justPressed)
 					{
-						alertLevel = Math.max(1, alertLevel - 1);
+						alertLevel = Std.int(Math.max(1, alertLevel - 1));
 						refresh();
 					}
 				case 'LEVEL+':
 					if (!moveSaw && justPressed)
 					{
-						alertLevel = Math.min(6, alertLevel + 1);
+						alertLevel = Std.int(Math.min(6, alertLevel + 1));
 						refresh();
 					}
 				case 'SIZE-':
