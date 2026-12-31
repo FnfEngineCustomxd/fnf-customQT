@@ -1654,7 +1654,7 @@ class PlayState extends MusicBeatState
 			if (scorePhrase == SCORE_PHRASE)
 				tempScore = 'Score: ' + songScore + ' | Misses: ' + songMisses + ' | Rating: ' + str;
 			else
-				tempScore = scorePhrase.replace('{1}', songScore).replace('{2}', songMisses).replace('{3}', str);
+				tempScore = scorePhrase.replace('{1}', Std.string(songScore)).replace('{2}', Std.string(songMisses)).replace('{3}', str);
 		}
 		else
 		{
@@ -1666,7 +1666,7 @@ class PlayState extends MusicBeatState
 			if (scorePhraseKill == SCORE_PHRASE_KILL)
 				tempScore = 'Score: ' + songScore + ' | Rating: ' + str;
 			else
-				tempScore = scorePhraseKill.replace('{1}', songScore).replace('{2}', str);
+				tempScore = scorePhraseKill.replace('{1}', Std.string(songScore)).replace('{2}', str);
 		}
 		scoreTxt.text = tempScore;
 	}
