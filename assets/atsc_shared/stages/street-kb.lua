@@ -11,10 +11,10 @@ function onCreate()
         setScrollFactor('streetBackError',0.95,0.95)
 
         if errorAnimado then
-            -- Error 404 animado: reemplaza a streetError (frames de 1280x720, x2 = 2560x1440)
-            makeAnimatedLuaSprite('streetError','hazard/qt-port/stage/error404',-750,-165)
+            -- Error 404 animado: frames de 1280x720, escala 1 = tamaño de pantalla
+            makeAnimatedLuaSprite('streetError','hazard/qt-port/stage/error404',-750,-145)
             addAnimationByPrefix('streetError','error404','error404',30,true)
-            scaleObject('streetError',2,2)
+            scaleObject('streetError',1,1)
             setProperty('streetError.antialiasing',false)
             setScrollFactor('streetError',0.95,0.95)
         else
