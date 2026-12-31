@@ -6,6 +6,7 @@ import flixel.text.FlxText;
 import flixel.util.FlxColor;
 import objects.Character;
 import objects.KBSkins;
+import objects.KBDodge;
 
 /**
  * Editor de posición de las alertas O de las sierras KB.
@@ -336,6 +337,9 @@ class KBPositionSubState extends MusicBeatSubstate
 			var scale:Float = getAlertScale(alertLevel);
 			preview.scale.set(scale, scale);
 			preview.updateHitbox();
+			// Mismo orden que KBDodge.showAlert(): el offset SIEMPRE después de updateHitbox(),
+			// así la preview se ve exactamente como en la partida
+			preview.offset.set(KBDodge.ALERT_OFFSETS[alertLevel - 1][0], KBDodge.ALERT_OFFSETS[alertLevel - 1][1]);
 			preview.setPosition(FlxG.width - 770 + x, 205 + y);
 		}
 

@@ -24,7 +24,8 @@ class KBDodge extends FlxBasic
 	static final ATTACK_SOUNDS:Array<String> = [
 		'hazard/attack', 'hazard/attack-double', 'hazard/attack-triple', 'hazard/attack-quadruple', 'hazard/attack-quintuple', 'hazard/attack-sixtuple'
 	];
-	static final ALERT_OFFSETS:Array<Array<Float>> = [[0, 0], [70, 5], [150, 56], [152, 38], [0, 0], [0, 0]];
+	// OJO: se aplica SIEMPRE después de updateHitbox(), porque updateHitbox() sobrescribe el offset
+	public static final ALERT_OFFSETS:Array<Array<Float>> = [[0, 0], [70, 5], [150, 56], [152, 38], [0, 0], [0, 0]];
 
 	public var dodgeDuration:Float = 0.222;
 	public var dodging:Bool = false;
@@ -393,10 +394,12 @@ class KBDodge extends FlxBasic
 			target.visible = true;
 			if (!freeAlert)
 			{
-				target.offset.set(ALERT_OFFSETS[level - 1][0], ALERT_OFFSETS[level - 1][1]);
 				var scale:Float = getAlertScale(level);
 				target.scale.set(scale, scale);
 				target.updateHitbox();
+				// El offset va DESPUÉS de updateHitbox(): si no, updateHitbox() lo borra
+				// y cada nivel de alerta queda en una posición distinta
+				target.offset.set(ALERT_OFFSETS[level - 1][0], ALERT_OFFSETS[level - 1][1]);
 			}
 			target.animation.play(Std.string(level), true);
 			if (customAlert != null)

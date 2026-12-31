@@ -631,10 +631,12 @@ class KBDodge2 extends FlxBasic
 		// Igual que KBDodge: el offset va al sprite que se muestra
 		if (!freeAlert)
 		{
-			target.offset.set(ox, oy);
 			var scale:Float = getAlertScale(level);
 			target.scale.set(scale, scale);
 			target.updateHitbox();
+			// El offset va DESPUÉS de updateHitbox(): si no, updateHitbox() lo borra
+			// y cada nivel de alerta queda en una posición distinta
+			target.offset.set(ox, oy);
 		}
 
 		// Solo una alerta en pantalla: se ocultan las demás antes de mostrar la nueva

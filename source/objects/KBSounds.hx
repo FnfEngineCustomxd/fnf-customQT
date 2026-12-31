@@ -35,12 +35,18 @@ class KBSounds
 	function get(path:String):FlxSound
 	{
 		var snd:FlxSound = sounds.get(path);
-		if (snd == null)
+		// También se recarga si flixel destruyó el sonido detrás nuestro
+		// (FlxG.sound.destroy() al cambiar de estado: Pausa > Opciones > volver, etc.)
+		if (snd == null || !snd.exists)
 		{
 			var asset = Paths.sound(path);
 			if (asset == null)
 				return null;
 			snd = FlxG.sound.load(asset); // sin autoDestroy: no se recicla
+			// persist: flixel destruye los sonidos NO persistentes en cada cambio
+			// de estado, y luego los recicla para OTROS sonidos del juego (menús,
+			// countdown...). Así nuestro sonido nunca es reutilizado por nadie más.
+			snd.persist = true;
 			sounds.set(path, snd);
 		}
 		return snd;
