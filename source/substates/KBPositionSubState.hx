@@ -6,7 +6,6 @@ import flixel.text.FlxText;
 import flixel.util.FlxColor;
 import objects.Character;
 import objects.KBSkins;
-import haxe.Reflect;
 
 /**
  * Editor de posición de las alertas O de las sierras KB.
