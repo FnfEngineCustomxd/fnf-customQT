@@ -21,10 +21,10 @@ function onCreate()
     addLuaSprite('streetBackError', false)
 
     if errorAnimado then
-        -- Error 404 animado (spritesheet compartido): frames de 640x360, x4 = 2560x1440
+        -- Error 404 animado (spritesheet compartido): frames de 1280x720, x2 = 2560x1440
         makeAnimatedLuaSprite('streetError', 'hazard/qt-port/stage/error404', -750, -165)
         addAnimationByPrefix('streetError', 'error404', 'error404', 30, true)
-        scaleObject('streetError', 4, 4)
+        scaleObject('streetError', 2, 2)
         setScrollFactor('streetError', 0.95, 0.95)
         setProperty('streetError.antialiasing', false)
         setProperty('streetError.visible', false)

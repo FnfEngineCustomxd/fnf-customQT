@@ -73,7 +73,6 @@
   "excludes": [
     "assets/embed/",
     "assets/mobile/",
-    "assets/exclude/",
     "assets/shared/",
     "assets/meta/",
     "assets/shared/images/fonts/",
