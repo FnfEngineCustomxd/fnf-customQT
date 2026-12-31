@@ -679,7 +679,9 @@ class EditorPlayState extends MusicBeatSubstate
 
 		if (!ClientPrefs.data.comboStacking && comboGroup.members.length > 0)
 		{
-			for (spr in comboGroup)
+			// PERF/seguridad: releasePopup quita elementos de comboGroup, asi que
+			// se itera una copia (igual que PlayState) para no saltarse carteles.
+			for (spr in comboGroup.members.copy())
 			{
 				if(spr == null) continue;
 

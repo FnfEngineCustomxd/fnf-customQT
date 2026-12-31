@@ -2837,7 +2837,8 @@ class ChartingState extends MusicBeatState implements PsychUIEventHandler.PsychU
 			{
 				var btn:TouchButton = cast button;
 				if(btn == null || !btn.exists || !btn.visible) continue;
-				if(touch.overlaps(btn)) return true;
+				// el pad usa su propia camara (tpadCam), no la camara por defecto
+				if(touch.overlaps(btn, btn.camera)) return true;
 			}
 		}
 		return false;
