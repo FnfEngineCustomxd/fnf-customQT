@@ -355,7 +355,8 @@ class PlayState extends MusicBeatState
 
 		// Multi-key: chart keyCount defines the number of lanes per side (4..18).
 		Song.ensureMultiData(SONG);
-		totalColumns = Song.getKeyCount(SONG);
+		_initialKeyStartTime = startOnTime;
+		totalColumns = Song.getKeyCountAtTime(SONG, _initialKeyStartTime > 0 ? _initialKeyStartTime : 0);
 		keysArray = ClientPrefs.getNoteKeys(totalColumns);
 
 		if (FlxG.sound.music != null)
@@ -1824,6 +1825,8 @@ class PlayState extends MusicBeatState
 	private var noteTypes:Array<String> = [];
 	private var eventsPushed:Array<String> = [];
 	private var totalColumns:Int = 4;
+	private var _skipStrumTween:Bool = false;
+	private var _initialKeyStartTime:Float = 0;
 
 	private function generateSong():Void
 	{
@@ -1929,6 +1932,7 @@ class PlayState extends MusicBeatState
 		unspawnNotes = [];
 		unspawnHead = 0;
 		var sectionsData:Array<SwagSection> = PlayState.SONG.notes;
+		var keyCountChanges:Array<Song.KeyCountChange> = Song.getKeyCountChanges(songData);
 		var ghostNotesCaught:Int = 0;
 		// Índice de notas por columna/lado/tipo/tiempo: evita recorrer todas las notas en cada nota nueva
 		var noteIndex:Map<String, Array<Note>> = new Map<String, Array<Note>>();
@@ -1961,13 +1965,15 @@ class PlayState extends MusicBeatState
 			{
 				final songNotes:Array<Dynamic> = section.sectionNotes[i];
 				var spawnTime:Float = songNotes[0];
-				var noteColumn:Int = Std.int(songNotes[1] % totalColumns);
+				final noteKeyCount:Int = Song.getKeyCountAtTime(songData, spawnTime, keyCountChanges);
+				var noteColumn:Int = Std.int(songNotes[1] % noteKeyCount);
+				if (noteColumn < 0) noteColumn += noteKeyCount;
 				var holdLength:Float = songNotes[2];
 				var noteType:String = songNotes[3];
 				if (Math.isNaN(holdLength))
 					holdLength = 0.0;
 
-				var gottaHitNote:Bool = (songNotes[1] < totalColumns);
+				var gottaHitNote:Bool = (songNotes[1] < noteKeyCount);
 
 				if (i != 0)
 				{
@@ -2202,7 +2208,7 @@ class PlayState extends MusicBeatState
 
 		var babyArrow:StrumNote = new StrumNote(strumLineX, player==1 ? playerStrumLineY : strumLineY, i, player);
 		babyArrow.downScroll = ClientPrefs.data.downScroll;
-		if (!isStoryMode && !skipArrowStartTween)
+		if (!isStoryMode && !skipArrowStartTween && !_skipStrumTween)
 		{
 			// babyArrow.y -= 10;
 			babyArrow.alpha = 0;
@@ -2258,6 +2264,165 @@ class PlayState extends MusicBeatState
 				babyArrow.x = getMiddleScrollOpponentX(i, totalColumns);
 		}
 	}
+}
+
+private function remapNotesForKeyCount(keyCount:Int, boundaryTime:Float):Void
+{
+	// Only notes from the previous key-count era need clamping; future notes were
+	// decoded per note time by generateSong and must keep their lane for later counts.
+	var maxLane:Int = keyCount - 1;
+	if (notes != null)
+	{
+		for (note in notes)
+		{
+			if (note == null) continue;
+			var fromOldEra:Bool = note.strumTime <= boundaryTime + 0.001;
+			if (!fromOldEra && note.isSustainNote && note.parent != null && note.parent.strumTime <= boundaryTime + 0.001)
+				fromOldEra = true;
+			if (fromOldEra && note.noteData > maxLane)
+				note.setLaneData(maxLane);
+		}
+	}
+}
+
+private function refreshDefaultStrumVars():Void
+{
+	if (playerStrums != null)
+	{
+		for (i in 0...playerStrums.length)
+		{
+			setOnScripts('defaultPlayerStrumX' + i, playerStrums.members[i].x);
+			setOnScripts('defaultPlayerStrumY' + i, playerStrums.members[i].y);
+		}
+	}
+	if (opponentStrums != null)
+	{
+		for (i in 0...opponentStrums.length)
+		{
+			setOnScripts('defaultOpponentStrumX' + i, opponentStrums.members[i].x);
+			setOnScripts('defaultOpponentStrumY' + i, opponentStrums.members[i].y);
+		}
+	}
+}
+
+/** Rebuilds both strum lines for the current totalColumns (optionally animating old arrows out / new in). */
+private function rebuildStrumLines(animate:Bool):Void
+{
+	var oldMembers:Array<StrumNote> = [];
+	for (s in strumLineNotes.members)
+		if (s != null) oldMembers.push(s);
+
+	for (s in oldMembers)
+	{
+		playerStrums.remove(s, true);
+		opponentStrums.remove(s, true);
+		strumLineNotes.remove(s, true);
+	}
+	playerStrums.clear();
+	opponentStrums.clear();
+	strumLineNotes.clear();
+
+	if (oldMembers.length > 0)
+	{
+		if (animate && noteGroup != null)
+		{
+			var ghosts:FlxTypedGroup<StrumNote> = new FlxTypedGroup<StrumNote>();
+			noteGroup.add(ghosts);
+			for (s in oldMembers)
+			{
+				ghosts.add(s);
+				FlxTween.cancelTweensOf(s);
+				var ghost:StrumNote = s;
+				FlxTween.tween(ghost.scale, {x: 0, y: 0}, 0.22, {
+					ease: FlxEase.cubeIn,
+					onComplete: function(_)
+					{
+						if (ghosts.members.contains(ghost))
+							ghosts.remove(ghost, true);
+						if (ghost != null && ghost.exists)
+							ghost.destroy();
+					}
+				});
+			}
+			new FlxTimer().start(0.35, function(_)
+			{
+				if (ghosts != null)
+				{
+					if (ghosts.members.length > 0)
+					{
+						for (s in ghosts.members.copy())
+						{
+							ghosts.remove(s, true);
+							if (s != null && s.exists) s.destroy();
+						}
+					}
+					if (noteGroup != null && noteGroup.members.contains(ghosts))
+						noteGroup.remove(ghosts, true);
+					ghosts.destroy();
+				}
+			});
+		}
+		else
+		{
+			for (s in oldMembers)
+			{
+				FlxTween.cancelTweensOf(s);
+				s.destroy();
+			}
+		}
+	}
+
+	_skipStrumTween = true;
+	generateStaticArrows(0);
+	generateStaticArrows(1);
+	_skipStrumTween = false;
+
+	if (animate)
+	{
+		for (s in strumLineNotes.members)
+		{
+			if (s == null) continue;
+			var targetX:Float = s.scale.x;
+			var targetY:Float = s.scale.y;
+			s.scale.set(0, 0);
+			FlxTween.tween(s.scale, {x: targetX, y: targetY}, 0.28, {ease: FlxEase.backOut});
+		}
+	}
+}
+
+/** Changes the active lane count mid-song, remapping present/future notes and rebuilding strums + hitbox. */
+private function changeKeyCount(rawCount:Int, animate:Bool = true, ?boundaryTime:Null<Float> = null):Void
+{
+	var newCount:Int = Song.parseKeyCountValue(rawCount, -1);
+	if (newCount < 0) return;
+	if (newCount == totalColumns) return;
+
+	var boundary:Float = boundaryTime != null ? boundaryTime : Conductor.songPosition;
+	totalColumns = newCount;
+	keysArray = ClientPrefs.getNoteKeys(totalColumns);
+	strumsBlocked.resize(totalColumns);
+	Note.configureMetrics(totalColumns, isHitboxArrowMode() ? 0.8 : 0.7);
+
+	remapNotesForKeyCount(totalColumns, boundary);
+
+	if (strumLineNotes.length > 0 || playerStrums.length > 0 || opponentStrums.length > 0)
+	{
+		rebuildStrumLines(animate);
+		refreshDefaultStrumVars();
+	}
+
+	#if TOUCH_CONTROLS_ALLOWED
+	if (hitbox != null)
+	{
+		var wasVisible:Bool = hitbox.visible;
+		var needsDodge:Bool = (ClientPrefs.data.kbDodge || ClientPrefs.data.kbDodge2) && KBDodge.chartHasKBEvents();
+		removeHitbox();
+		addHitbox(false, needsDodge, totalColumns);
+		hitbox.visible = wasVisible;
+		hitbox.onButtonDown.add(onHintPress);
+		hitbox.onButtonUp.add(onHintRelease);
+	}
+	#end
 }
 
 override function openSubState(SubState:FlxSubState)
@@ -2612,7 +2777,10 @@ override public function update(elapsed:Float)
 						if (!daNote.mustPress)
 							strumGroup = opponentStrums;
 
-						var strum:StrumNote = strumGroup.members[daNote.noteData];
+						var laneIndex:Int = daNote.noteData;
+						if (strumGroup.length > 0 && laneIndex >= strumGroup.length) laneIndex = strumGroup.length - 1;
+						var strum:StrumNote = strumGroup.members[laneIndex];
+						if (strum == null) continue;
 						daNote.followStrumNote(strum, fakeCrochet, songSpeed / playbackRate);
 
 						if (daNote.mustPress)
@@ -3263,6 +3431,11 @@ public function triggerEvent(eventName:String, value1:String, value2:String, str
 			if (flValue2 == null)
 				flValue2 = 1;
 			FlxG.sound.play(Paths.sound(value1), flValue2);
+
+		case Song.CHANGE_KEY_COUNT_EVENT:
+			var newKeyCount:Int = Song.parseKeyCountValue(value1, -1);
+			if (newKeyCount > 0 && !(_initialKeyStartTime > 0 && strumTime + 1 < _initialKeyStartTime))
+				changeKeyCount(newKeyCount, true, strumTime);
 	}
 
 	stagesFunc(function(stage:BaseStage) stage.eventCalled(eventName, value1, value2, flValue1, flValue2, strumTime));
@@ -4268,14 +4441,14 @@ private function keysCheck():Void
 				// I can't do a filter here, that's kinda awesome
 				if (n == null)
 					continue;
-				var canHit:Bool = (!strumsBlocked[n.noteData] && n.canBeHit && n.mustPress && !n.tooLate && !n.wasGoodHit && !n.blockHit);
+				var canHit:Bool = (n.noteData >= 0 && n.noteData < keysArray.length && !strumsBlocked[n.noteData] && n.canBeHit && n.mustPress && !n.tooLate && !n.wasGoodHit && !n.blockHit);
 
 				if (guitarHeroSustains)
 					canHit = canHit && n.parent != null && n.parent.wasGoodHit;
 
 				if (canHit && n.isSustainNote)
 				{
-					var released:Bool = !holdArray[n.noteData];
+					var released:Bool = n.noteData < 0 || n.noteData >= holdArray.length || !holdArray[n.noteData];
 					// Basta con haber pulsado el inicio de la nota
 					if (autoHold && n.parent != null && n.parent.wasGoodHit)
 						released = false;

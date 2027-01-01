@@ -5,7 +5,7 @@ import backend.Song;
 import sys.io.File;
 #end
 
-typedef ImportItem = {beat:Float, length:Float, data:Array<Dynamic>}
+typedef ImportItem = {beat:Float, length:Float, data:Array<Dynamic>, lane:Int, side:Int}
 typedef ImportClip = {notes:Array<ImportItem>, events:Array<ImportItem>, length:Float, useNotes:Bool, useEvents:Bool, side:Int, target:Int}
 // Tu canción: notas [tiempo, carril, largo], inicio de cada sección (ms, más el final) y sus beats
 typedef ImportTarget = {notes:Array<Array<Float>>, times:Array<Float>, beats:Array<Float>}
@@ -295,23 +295,29 @@ class ImportSectionSubstate extends MusicBeatSubstate
 			side: (swap && (side == 1 || side == 2)) ? 3 - side : side, target: targetSec};
 		function inRange(at:Float):Bool
 			return at >= start - 0.005 && at < end - 0.005;
-		function add(list:Array<ImportItem>, data:Array<Dynamic>, sustain:Float)
+		function add(list:Array<ImportItem>, data:Array<Dynamic>, sustain:Float, lane:Int = 0, noteSide:Int = 0)
 		{
 			var at:Float = beatAt(data[0]);
 			if (!inRange(at)) return;
 			var length:Float = sustain > 0 ? beatAt(data[0] + sustain) - at : 0;
-			list.push({beat: Math.max(0, at - start), length: length, data: data});
+			list.push({beat: Math.max(0, at - start), length: length, data: data, lane: lane, side: noteSide});
 		}
 		if (side != 3)
 			for (section in chart.notes)
 				for (note in section.sectionNotes)
 				{
-					var lane:Int = Std.int(note[1]);
-					if (lane < 0 || (side == 1 && lane >= srcKeys) || (side == 2 && lane < srcKeys)) continue;
+					var rawCol:Int = Std.int(note[1]);
+					if (rawCol < 0) continue;
+					var keyAtTime:Int = Song.getKeyCountAtTime(chart, note[0]);
+					var lane:Int = rawCol % keyAtTime;
+					if (lane < 0) lane += keyAtTime;
+					var noteSide:Int = rawCol < keyAtTime ? 0 : 1;
+					if ((side == 1 && noteSide != 0) || (side == 2 && noteSide != 1)) continue;
 					if (!inRange(beatAt(note[0]))) continue;
 					var data:Array<Dynamic> = note.copy();
-					if (swap) data[1] = lane < srcKeys ? lane + srcKeys : lane - srcKeys;
-					add(clip.notes, data, data[2]);
+					var outSide:Int = noteSide;
+					if (swap) outSide = 1 - outSide;
+					add(clip.notes, data, data[2], lane, outSide);
 				}
 		if (useEvents)
 		{
@@ -390,11 +396,11 @@ class ImportSectionSubstate extends MusicBeatSubstate
 		drawViews(clip, times);
 	}
 
-	function affected(lane:Int, destSide:Int):Bool
+	function affected(rawCol:Int, destSide:Int, time:Float):Bool
 	{
-		// Lados segun el keyCount de TU cancion (multi-key), igual que importClip
-		var myKeys:Int = Song.getKeyCount(PlayState.SONG);
-		return destSide == 0 || (lane < myKeys) == (destSide == 1);
+		// Lados segun el keyCount activo en TU cancion para ese tiempo
+		var myKeys:Int = Song.getKeyCountAtTime(PlayState.SONG, time);
+		return destSide == 0 || (rawCol < myKeys) == (destSide == 1);
 	}
 
 	// Izquierda: lo que copias. Derecha: cómo quedará tu canción (gris = ya estaba)
@@ -427,7 +433,7 @@ class ImportSectionSubstate extends MusicBeatSubstate
 		for (note in mine.notes)
 		{
 			if (note[0] < start - 1 || note[0] >= start + size - 1) continue;
-			var removed:Bool = replaceOld && clip.useNotes && offset >= -0.001 && offset < clip.length - 0.001 && affected(Std.int(note[1]), clip.side);
+			var removed:Bool = replaceOld && clip.useNotes && offset >= -0.001 && offset < clip.length - 0.001 && affected(Std.int(note[1]), clip.side, note[0]);
 			if (removed) continue;
 			kept++;
 			noteDot(GRID_X2, Std.int(note[1]), (note[0] - start) / size, note[2] / size, true);
@@ -436,7 +442,7 @@ class ImportSectionSubstate extends MusicBeatSubstate
 		{
 			if (item.beat < offset - 0.001 || item.beat >= offset + mine.beats[dest] - 0.001) continue;
 			incoming++;
-			noteDot(GRID_X2, Std.int(item.data[1]), (item.beat - offset) / mine.beats[dest], item.length / mine.beats[dest], false);
+			noteDot(GRID_X2, (item.lane % 4) + item.side * 4, (item.beat - offset) / mine.beats[dest], item.length / mine.beats[dest], false);
 		}
 		destText.text = 'TU CANCIÓN: sección ${dest + 1}\n${clock(start)} a ${clock(start + size)}\n$kept tuyas + $incoming nuevas';
 	}

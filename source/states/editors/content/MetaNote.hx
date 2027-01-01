@@ -12,42 +12,40 @@ class MetaNote extends Note
 	public var sustainSprite:FlxSprite;
 	public var chartY:Float = 0;
 	public var chartNoteData:Int = 0;
+	public var encodedKeyCount:Int = 4;
 
 	public function new(time:Float, data:Int, songData:Array<Dynamic>)
 	{
-		// `data` is the raw chart column (player lanes 0..keyCount-1, opponent lanes keyCount..2*keyCount-1; -1 for events).
-		// Keep the raw value in chartNoteData so undo/redo restores the exact side and column, while Note receives the normalized lane.
+		// `data` is the raw chart column encoded with the key count active at this note's time.
+		// Keep the raw value in chartNoteData so undo/redo restores side/column, while Note receives the normalized lane.
 		var rawData:Int = data;
 		var normalized:Int = rawData;
+		var keyCount:Int = 4;
+		var mustPress:Bool = false;
 		if(rawData > -1)
 		{
-			var keyCount:Int = ChartingState.getActiveKeyCount();
+			keyCount = ChartingState.getActiveKeyCountAtTime(time);
 			normalized = rawData % keyCount;
 			if(normalized < 0) normalized += keyCount;
+			mustPress = (rawData < keyCount);
 		}
 		super(time, normalized, null, false, true);
 		this.songData = songData;
 		this.strumTime = time;
 		this.chartNoteData = rawData;
+		this.encodedKeyCount = keyCount;
 		if(rawData > -1)
-			this.mustPress = (rawData < ChartingState.getActiveKeyCount());
+			this.mustPress = mustPress;
 	}
 
-	public function changeNoteData(v:Int)
+	function refreshColumnVisuals():Void
 	{
-		var keyCount:Int = ChartingState.getActiveKeyCount();
-		this.chartNoteData = v; //despite being so arbitrary its sadly needed to fix a bug on moving notes
-		this.songData[1] = v;
-		this.noteData = v % keyCount;
-		if(this.noteData < 0) this.noteData += keyCount;
-		this.mustPress = (v > -1 && v < keyCount);
-		
 		if(!PlayState.isPixelStage)
 			loadNoteAnims();
 		else
 			loadPixelNoteAnims();
 
-		if(Note.globalRgbShaders.contains(rgbShader.parent)) //Is using a default shader
+		if(rgbShader != null && rgbShader.parent != null && Note.globalRgbShaders.contains(rgbShader.parent)) //Is using a default shader
 			rgbShader = new RGBShaderReference(this, Note.initializeGlobalRGBShader(noteData));
 
 		animation.play(Note.colArray[Note.getVisualIndex(this.noteData)] + 'Scroll');
@@ -60,10 +58,65 @@ class MetaNote extends Note
 		updateHitbox();
 	}
 
+	public function changeNoteData(v:Int)
+	{
+		var keyCount:Int = ChartingState.getActiveKeyCountAtTime(this.strumTime);
+		this.chartNoteData = v; //despite being so arbitrary its sadly needed to fix a bug on moving notes
+		this.songData[1] = v;
+		this.encodedKeyCount = keyCount;
+		this.noteData = v % keyCount;
+		if(this.noteData < 0) this.noteData += keyCount;
+		this.mustPress = (v > -1 && v < keyCount);
+		refreshColumnVisuals();
+	}
+
+	/** Encodes this note's lane/side using the key count active at its time. */
+	public function setLaneAndSide(lane:Int, press:Bool):Void
+	{
+		var keyCount:Int = ChartingState.getActiveKeyCountAtTime(this.strumTime);
+		if(lane < 0) lane = 0;
+		if(lane >= keyCount) lane = keyCount - 1;
+		var changed:Bool = (noteData != lane || mustPress != press);
+		var raw:Int = lane + (press ? 0 : keyCount);
+		this.songData[1] = raw;
+		this.chartNoteData = raw;
+		this.noteData = lane;
+		this.mustPress = press;
+		this.encodedKeyCount = keyCount;
+		if(changed) refreshColumnVisuals();
+	}
+
+	/** Updates raw encoding when the active key count at this note's time changes, preserving lane/side. */
+	public function applyKeyCountEncoding(keyCount:Int):Void
+	{
+		if(isEvent) return;
+		if(keyCount < 4) keyCount = 4;
+		if(keyCount > 18) keyCount = 18;
+		var lane:Int = noteData;
+		if(lane < 0) lane = 0;
+		var changedLane:Bool = false;
+		if(lane >= keyCount)
+		{
+			lane = keyCount - 1;
+			changedLane = true;
+		}
+		var raw:Int = lane + (mustPress ? 0 : keyCount);
+		this.songData[1] = raw;
+		this.chartNoteData = raw;
+		this.encodedKeyCount = keyCount;
+		if(changedLane)
+		{
+			this.noteData = lane;
+			refreshColumnVisuals();
+		}
+	}
+
 	public function setStrumTime(v:Float)
 	{
 		this.songData[0] = v;
 		this.strumTime = v;
+		if(!isEvent && songData != null && songData.length > 1)
+			applyKeyCountEncoding(ChartingState.getActiveKeyCountAtTime(v));
 	}
 
 	var _lastZoom:Float = -1;

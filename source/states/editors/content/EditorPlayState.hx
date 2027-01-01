@@ -49,6 +49,9 @@ class EditorPlayState extends MusicBeatSubstate
 	var lastScore:Array<FlxSprite> = [];
 	var keysArray:Array<String> = [];
 	var totalColumns:Int = 4;
+	var keyCountChanges:Array<Song.KeyCountChange> = [];
+	var nextKeyCountChange:Int = 0;
+	var _previewStartTime:Float = 0;
 	
 	var songHits:Int = 0;
 	var songMisses:Int = 0;
@@ -92,7 +95,12 @@ class EditorPlayState extends MusicBeatSubstate
 	{
 		// Multi-key: preview uses the same key count / key binds as the chart.
 		Song.ensureMultiData(PlayState.SONG);
-		totalColumns = Song.getKeyCount(PlayState.SONG);
+		_previewStartTime = Math.max(0, startPos);
+		keyCountChanges = Song.getKeyCountChanges(PlayState.SONG);
+		nextKeyCountChange = 0;
+		while(nextKeyCountChange < keyCountChanges.length && keyCountChanges[nextKeyCountChange].time <= _previewStartTime + 0.0001)
+			nextKeyCountChange++;
+		totalColumns = Song.getKeyCountAtTime(PlayState.SONG, _previewStartTime, keyCountChanges);
 		keysArray = ClientPrefs.getNoteKeys(totalColumns);
 		Note.configureMetrics(totalColumns, 0.7);
 
@@ -240,6 +248,17 @@ class EditorPlayState extends MusicBeatSubstate
 			}
 		}
 
+		if (!startingSong)
+		{
+			while (nextKeyCountChange < keyCountChanges.length && Conductor.songPosition >= keyCountChanges[nextKeyCountChange].time - 0.0001)
+			{
+				var newCount:Int = keyCountChanges[nextKeyCountChange].keyCount;
+				nextKeyCountChange++;
+				if(newCount != totalColumns)
+					applyDynamicKeyCount(newCount, Conductor.songPosition);
+			}
+		}
+
 		if (unspawnHead < unspawnNotes.length)
 		{
 			var nextNote:Note = unspawnNotes[unspawnHead];
@@ -281,7 +300,10 @@ class EditorPlayState extends MusicBeatSubstate
 				var strumGroup:FlxTypedGroup<StrumNote> = playerStrums;
 				if(!daNote.mustPress) strumGroup = opponentStrums;
 
-				var strum:StrumNote = strumGroup.members[daNote.noteData];
+				var laneIndex:Int = daNote.noteData;
+				if (strumGroup.length > 0 && laneIndex >= strumGroup.length) laneIndex = strumGroup.length - 1;
+				var strum:StrumNote = strumGroup.members[laneIndex];
+				if(strum == null) continue;
 				daNote.followStrumNote(strum, fakeCrochet, songSpeed / playbackRate);
 
 				if(!daNote.mustPress && daNote.wasGoodHit && !daNote.hitByOpponent && !daNote.ignoreNote)
@@ -524,6 +546,58 @@ class EditorPlayState extends MusicBeatSubstate
 		unspawnNotes.sort(PlayState.sortByTime);
 	}
 	
+	private function applyDynamicKeyCount(newCount:Int, boundaryTime:Float):Void
+	{
+		if(newCount < Song.MIN_KEY_COUNT || newCount > Song.MAX_KEY_COUNT) return;
+		totalColumns = newCount;
+		keysArray = ClientPrefs.getNoteKeys(totalColumns);
+		Note.configureMetrics(totalColumns, 0.7);
+
+		// Only old-era active notes are remapped; future notes already use the key count at their own time.
+		var maxLane:Int = totalColumns - 1;
+		if(notes != null)
+		{
+			for (n in notes.members)
+			{
+				if(n == null) continue;
+				var fromOldEra:Bool = n.strumTime <= boundaryTime + 0.001;
+				if(!fromOldEra && n.isSustainNote && n.parent != null && n.parent.strumTime <= boundaryTime + 0.001)
+					fromOldEra = true;
+				if(fromOldEra && n.noteData > maxLane)
+					n.setLaneData(maxLane);
+			}
+		}
+
+		var oldStrums:Array<StrumNote> = [];
+		if(strumLineNotes != null)
+			for (s in strumLineNotes.members)
+				if(s != null) oldStrums.push(s);
+		for (s in oldStrums)
+		{
+			playerStrums.remove(s, true);
+			opponentStrums.remove(s, true);
+			strumLineNotes.remove(s, true);
+			s.destroy();
+		}
+		playerStrums.clear();
+		opponentStrums.clear();
+		strumLineNotes.clear();
+		generateStaticArrows(0);
+		generateStaticArrows(1);
+
+		#if TOUCH_CONTROLS_ALLOWED
+		if(hitbox != null)
+		{
+			var wasVisible:Bool = hitbox.visible;
+			removeHitbox();
+			addHitbox(false, totalColumns);
+			hitbox.visible = wasVisible;
+			hitbox.onButtonDown.add(onHintPress);
+			hitbox.onButtonUp.add(onHintRelease);
+		}
+		#end
+	}
+
 	private function generateStaticArrows(player:Int):Void
 	{
 		var strumLineX:Float = ClientPrefs.data.middleScroll ? PlayState.STRUM_X_MIDDLESCROLL : PlayState.STRUM_X;
@@ -873,7 +947,7 @@ class EditorPlayState extends MusicBeatSubstate
 
 	private function keyPressed(key:Int)
 	{
-		if(key < 0) return;
+		if(key < 0 || key >= keysArray.length) return;
 
 		// more accurate hit time for the ratings?
 		var lastTime:Float = Conductor.songPosition;
@@ -934,6 +1008,7 @@ class EditorPlayState extends MusicBeatSubstate
 
 	private function keyReleased(key:Int)
 	{
+		if(key < 0 || key >= keysArray.length) return;
 		var spr:StrumNote = playerStrums.members[key];
 		if(spr != null)
 		{
@@ -994,14 +1069,14 @@ class EditorPlayState extends MusicBeatSubstate
 		// rewritten inputs???
 		if (notes.length > 0) {
 			for (n in notes) { // I can't do a filter here, that's kinda awesome
-				var canHit:Bool = (n != null && n.canBeHit && n.mustPress &&
+				var canHit:Bool = (n != null && n.noteData >= 0 && n.noteData < keysArray.length && n.canBeHit && n.mustPress &&
 					!n.tooLate && !n.wasGoodHit && !n.blockHit);
 
 				if (guitarHeroSustains)
 					canHit = canHit && n.parent != null && n.parent.wasGoodHit;
 
 				if (canHit && n.isSustainNote) {
-					var released:Bool = !holdArray[n.noteData];
+					var released:Bool = n.noteData >= holdArray.length || !holdArray[n.noteData];
 					
 					if (!released)
 						goodNoteHit(n);
@@ -1139,7 +1214,8 @@ class EditorPlayState extends MusicBeatSubstate
 			return;
 
 		if (note != null) {
-			var strum:StrumNote = (note.mustPress ? playerStrums : opponentStrums).members[note.noteData];
+			var group:FlxTypedGroup<StrumNote> = note.mustPress ? playerStrums : opponentStrums;
+			var strum:StrumNote = note.noteData >= 0 && note.noteData < group.length ? group.members[note.noteData] : null;
 
 			if(strum != null && note.tail.length != 0)
 				spawnHoldSplash(note);
@@ -1147,9 +1223,12 @@ class EditorPlayState extends MusicBeatSubstate
 	}
 
 	public function spawnHoldSplash(note:Note) {
+		var group:FlxTypedGroup<StrumNote> = note.mustPress ? playerStrums : opponentStrums;
+		var strum:StrumNote = note.noteData >= 0 && note.noteData < group.length ? group.members[note.noteData] : null;
+		if(strum == null) return;
 		var end:Note = note.isSustainNote ? note.parent.tail[note.parent.tail.length - 1] : note.tail[note.tail.length - 1];
 		var splash:SustainSplash = grpHoldSplashes.recycle(SustainSplash);
-		splash.setupSusSplash((note.mustPress ? playerStrums : opponentStrums).members[note.noteData], note, playbackRate);
+		splash.setupSusSplash(strum, note, playbackRate);
 		grpHoldSplashes.add(end.noteHoldSplash = splash);
 	}
 

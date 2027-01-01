@@ -92,7 +92,8 @@ class ChartingState extends MusicBeatState implements PsychUIEventHandler.PsychU
 		['Play Sound', "Value 1: Sound file name\nValue 2: Volume (Default: 1), ranges from 0 to 1"],
 		['Set Camera Bopping', "Sets how camera should bop.\nValue 1: Frequency (in beats)\nValue 2: Intensity scale (1 for default)"],
 		['Zoom Camera', "An attempt to emulate V-slice camera zoom.\nNot really accurate, but whatever.\n\nValue 1: Zoom length (in steps) and zoom scale.\n[separated with ',']\n\nValue 2: Zooming ease"],
-		['Target Camera', "Focus camera on the specific point.\nThis will also lock the camera (like Camera Follow Pos)\n\nValue1:character to focus\nValue2: separated with ',' x, y, duration, ease"]
+		['Target Camera', "Focus camera on the specific point.\nThis will also lock the camera (like Camera Follow Pos)\n\nValue1:character to focus\nValue2: separated with ',' x, y, duration, ease"],
+		['Change Key Count', "Changes the number of arrows/lanes mid-song.\nValue 1: New key count (4 to 18)\nThe Chart Editor automatically switches to this key count from this event onward."]
 	];
 	
 	//Used for Vortex Editor: the first `keyCount` keys place player lanes, the rest place opponent lanes
@@ -103,15 +104,177 @@ class ChartingState extends MusicBeatState implements PsychUIEventHandler.PsychU
 	public static var GRID_SIZE = #if mobile 56 #else 40 #end; // celdas más grandes en el teléfono
 	final BACKUP_EXT = 'bkp';
 
+	public static var instance:ChartingState;
+	var _keyCountChangesCache:Array<Song.KeyCountChange> = [];
+	var _keyCountChangesCacheValid:Bool = false;
+	var _pendingKeyCountReencode:Bool = false;
+	var _applyingDynamicKeyCount:Bool = false;
+
+	/** Current editor position in chart time. */
+	function getEditorKeyCountTime():Float
+	{
+		return Math.max(0, Conductor.songPosition);
+	}
+
+	/** Active key count at a specific chart time (including Change Key Count events in the editor). */
+	public function getKeyCountAtTime(time:Float):Int
+	{
+		if(PlayState.SONG == null) return Song.DEFAULT_KEY_COUNT;
+		return Song.getKeyCountAtTime(PlayState.SONG, time, getEditorKeyCountChanges());
+	}
+
+	public static function getActiveKeyCountAtTime(time:Float):Int
+	{
+		if(instance != null) return instance.getKeyCountAtTime(time);
+		if(PlayState.SONG != null) return Song.getKeyCountAtTime(PlayState.SONG, time);
+		return Song.DEFAULT_KEY_COUNT;
+	}
+
+	function computeEditorKeyCountChanges():Array<Song.KeyCountChange>
+	{
+		var rawEvents:Array<Dynamic> = [];
+		if(events != null)
+			for(ev in events)
+				if(ev != null && ev.songData != null) rawEvents.push(ev.songData);
+		if(movingNotes != null)
+			for(ev in movingNotes.members)
+				if(ev != null && ev.isEvent && ev.songData != null) rawEvents.push(ev.songData);
+		return Song.getKeyCountChangesFromList(rawEvents);
+	}
+
+	function getEditorKeyCountChanges():Array<Song.KeyCountChange>
+	{
+		if(!_keyCountChangesCacheValid)
+		{
+			_keyCountChangesCache = computeEditorKeyCountChanges();
+			_keyCountChangesCacheValid = true;
+		}
+		return _keyCountChangesCache;
+	}
+
+	function invalidateKeyCountChangesCache():Void
+	{
+		_keyCountChangesCacheValid = false;
+	}
+
+	function sameKeyCountChanges(a:Array<Song.KeyCountChange>, b:Array<Song.KeyCountChange>):Bool
+	{
+		if(a == null || b == null || a.length != b.length) return false;
+		for (i in 0...a.length)
+		{
+			if(a[i].time != b[i].time || a[i].keyCount != b[i].keyCount) return false;
+		}
+		return true;
+	}
+
 	public static function getActiveKeyCount():Int
 	{
+		if(instance != null)
+			return instance.getKeyCountAtTime(instance.getEditorKeyCountTime());
 		if(PlayState.SONG != null) return Song.getKeyCount(PlayState.SONG);
 		return GRID_COLUMNS_PER_PLAYER < Song.MIN_KEY_COUNT ? Song.MIN_KEY_COUNT : GRID_COLUMNS_PER_PLAYER;
 	}
 
-	function syncGridMetrics():Void
+	/** Editor grid column -> raw chart value encoded with the key count active at `time`. */
+	function encodeLaneSideForTime(lane:Int, side:Int, time:Float):Int
 	{
-		var keyCount:Int = getActiveKeyCount();
+		var keyCount:Int = getKeyCountAtTime(time);
+		if(lane < 0) lane = 0;
+		if(lane >= keyCount) lane = keyCount - 1;
+		return lane + (side == 0 ? 0 : keyCount);
+	}
+
+	function encodeGridColumnForTime(gridColumn:Int, time:Float):Int
+	{
+		var gridK:Int = GRID_COLUMNS_PER_PLAYER;
+		if(gridK < 1) gridK = Song.MIN_KEY_COUNT;
+		if(gridColumn < 0) gridColumn = 0;
+		var maxCol:Int = (gridK * GRID_PLAYERS) - 1;
+		if(gridColumn > maxCol) gridColumn = maxCol;
+		var side:Int = (gridColumn >= gridK) ? 1 : 0;
+		var lane:Int = gridColumn - (side * gridK);
+		return encodeLaneSideForTime(lane, side, time);
+	}
+
+	/** Grid column where a note is displayed in the editor using its decoded lane/side. */
+	function getNoteGridColumn(note:MetaNote):Int
+	{
+		var gridK:Int = GRID_COLUMNS_PER_PLAYER;
+		if(gridK < 1) gridK = Song.MIN_KEY_COUNT;
+		var lane:Int = note.noteData;
+		if(lane < 0) lane = 0;
+		if(lane >= gridK) lane = gridK - 1;
+		return lane + (note.mustPress ? 0 : gridK);
+	}
+
+	/** Moves a note to an editor grid column, preserving its side/lane according to its time's key count. */
+	function setNoteGridColumn(note:MetaNote, gridColumn:Int):Void
+	{
+		var gridK:Int = GRID_COLUMNS_PER_PLAYER;
+		if(gridK < 1) gridK = Song.MIN_KEY_COUNT;
+		if(gridColumn < 0) gridColumn = 0;
+		var maxCol:Int = (gridK * GRID_PLAYERS) - 1;
+		if(gridColumn > maxCol) gridColumn = maxCol;
+		var side:Int = (gridColumn >= gridK) ? 1 : 0;
+		var lane:Int = gridColumn - (side * gridK);
+		note.setLaneAndSide(lane, side == 0);
+	}
+
+	function applyKeyCountEncodingToAll(changes:Array<Song.KeyCountChange>):Void
+	{
+		if(PlayState.SONG == null || changes == null) return;
+		if(notes != null)
+		{
+			for (note in notes)
+			{
+				if(note == null || note.isEvent) continue;
+				note.applyKeyCountEncoding(Song.getKeyCountAtTime(PlayState.SONG, note.strumTime, changes));
+			}
+		}
+		if(movingNotes != null)
+		{
+			for (note in movingNotes.members)
+			{
+				if(note == null || note.isEvent) continue;
+				note.applyKeyCountEncoding(Song.getKeyCountAtTime(PlayState.SONG, note.strumTime, changes));
+			}
+		}
+	}
+
+	/** Live-syncs Change Key Count events with notes and the displayed grid. Called every frame. */
+	function updateDynamicKeyCount():Void
+	{
+		if(PlayState.SONG == null || gridBg == null) return;
+		var newChanges:Array<Song.KeyCountChange> = computeEditorKeyCountChanges();
+		var changesChanged:Bool = !_keyCountChangesCacheValid || !sameKeyCountChanges(_keyCountChangesCache, newChanges);
+		if(changesChanged)
+		{
+			_keyCountChangesCache = newChanges;
+			_keyCountChangesCacheValid = true;
+			applyKeyCountEncodingToAll(_keyCountChangesCache);
+			for (note in notes)
+				if(note != null && !note.isEvent) positionNoteXByData(note);
+			if(movingNotes != null)
+				for (note in movingNotes.members)
+					if(note != null && !note.isEvent) positionNoteXByData(note);
+		}
+
+		var desired:Int = getKeyCountAtTime(getEditorKeyCountTime());
+		if(desired != GRID_COLUMNS_PER_PLAYER)
+		{
+			syncGridMetrics(desired);
+			rebuildGridLayout();
+			loadSection();
+			updateHeads(true);
+			forceDataUpdate = true;
+		}
+	}
+
+	function syncGridMetrics(?keyCountOverride:Null<Int> = null):Void
+	{
+		var keyCount:Int = keyCountOverride != null ? keyCountOverride : getActiveKeyCount();
+		if(keyCount < Song.MIN_KEY_COUNT) keyCount = Song.MIN_KEY_COUNT;
+		if(keyCount > Song.MAX_KEY_COUNT) keyCount = Song.MAX_KEY_COUNT;
 		GRID_COLUMNS_PER_PLAYER = keyCount;
 		// Keep the whole grid on screen for high key counts (9K+), shrinking cells only when needed.
 		var baseSize:Int = oldUI ? 40 : #if mobile 56 #else 40 #end;
@@ -234,6 +397,7 @@ class ChartingState extends MusicBeatState implements PsychUIEventHandler.PsychU
 	public function new(?shouldReset:Bool = true)
 	{
 		this._shouldReset = shouldReset;
+		instance = this;
 		super();
 	}
 
@@ -242,6 +406,8 @@ class ChartingState extends MusicBeatState implements PsychUIEventHandler.PsychU
 
 	var copiedNotes:Array<Dynamic> = [];
 	var copiedEvents:Array<Dynamic> = [];
+	var copiedNoteLanes:Array<Int> = [];
+	var copiedNoteSides:Array<Int> = [];
 	
 	var _keysPressedBuffer:Array<Bool> = [];
 
@@ -724,7 +890,7 @@ class ChartingState extends MusicBeatState implements PsychUIEventHandler.PsychU
 		#end
 	}
 
-	// Applies a new key count (4..18) and remaps notes to the new columns.
+	// Applies a new base key count (4..18) and re-encodes notes preserving lane/side.
 	function setChartKeyCount(newCount:Int):Void
 	{
 		if(PlayState.SONG == null) return;
@@ -734,29 +900,28 @@ class ChartingState extends MusicBeatState implements PsychUIEventHandler.PsychU
 
 		PlayState.SONG.keyCount = newCount;
 		Song.ensureMultiData(PlayState.SONG);
-		syncGridMetrics();
+		invalidateKeyCountChangesCache();
+		var changes:Array<Song.KeyCountChange> = getEditorKeyCountChanges();
+		applyKeyCountEncodingToAll(changes);
 
 		#if TOUCH_CONTROLS_ALLOWED
 		// El modo grabar se reconstruye con los nuevos carriles al volver a entrar
 		destroyRecorder();
 		#end
 
-		for (note in notes)
-		{
-			if(note == null) continue;
-			var raw:Int = Std.int(note.songData[1]);
-			var side:Int = (raw >= oldCount) ? 1 : 0;
-			var lane:Int = raw - (side * oldCount);
-			if(lane < 0) lane = 0;
-			if(lane >= newCount) lane = newCount - 1;
-			note.changeNoteData(side * newCount + lane);
-		}
-
-		if(gridBg != null)
+		var desired:Int = getKeyCountAtTime(getEditorKeyCountTime());
+		var oldGridColumns:Int = GRID_COLUMNS_PER_PLAYER;
+		syncGridMetrics(desired);
+		if(gridBg != null && (oldGridColumns != GRID_COLUMNS_PER_PLAYER || desired != oldGridColumns))
 		{
 			rebuildGridLayout();
 			loadSection();
 			updateHeads(true);
+		}
+		else
+		{
+			for (note in notes)
+				if(note != null && !note.isEvent) positionNoteXByData(note);
 		}
 		forceDataUpdate = true;
 	}
@@ -847,10 +1012,11 @@ class ChartingState extends MusicBeatState implements PsychUIEventHandler.PsychU
 		if(PlayState.SONG != null)
 		{
 			Song.ensureMultiData(PlayState.SONG);
-			var newCount:Int = Song.getKeyCount(PlayState.SONG);
+			var newCount:Int = Song.getKeyCountAtTime(PlayState.SONG, 0);
 			var expectedColumns:Int = (newCount * GRID_PLAYERS) + (SHOW_EVENT_COLUMN ? 1 : 0);
-			var needGridRebuild:Bool = gridBg != null && gridBg.columns != expectedColumns;
-			syncGridMetrics();
+			var needGridRebuild:Bool = gridBg != null && (gridBg.columns != expectedColumns || GRID_COLUMNS_PER_PLAYER != newCount);
+			invalidateKeyCountChangesCache();
+			syncGridMetrics(newCount);
 			updateJsonData();
 			loadMusic();
 			if(needGridRebuild) rebuildGridLayout();
@@ -936,10 +1102,20 @@ class ChartingState extends MusicBeatState implements PsychUIEventHandler.PsychU
 		// Modo grabar: bucle propio y ligero (sin autoguardado ni controles del editor)
 		if(recMode)
 		{
+			updateDynamicKeyCount();
+			if(getActiveKeyCount() != recLaneCount)
+			{
+				destroyRecorder();
+				buildRecorder();
+				setRecorderVisible(true);
+				updateScrollY();
+			}
 			updateRecorder(elapsed);
 			return;
 		}
 		#end
+
+		updateDynamicKeyCount();
 
 		for (num => key in keysArray)
 			_keysPressedBuffer[num] = FlxG.keys.checkStatus(key, JUST_PRESSED);
@@ -1143,7 +1319,7 @@ class ChartingState extends MusicBeatState implements PsychUIEventHandler.PsychU
 						{
 							if(note == null || note.isEvent) continue;
 
-							if(Std.int(note.songData[1]) == column && Math.abs(strumTime - note.strumTime) < 1)
+							if(getNoteGridColumn(note) == column && Math.abs(strumTime - note.strumTime) < 1)
 							{
 								deletedNotes.push(note);
 								didDelete = true;
@@ -1155,7 +1331,7 @@ class ChartingState extends MusicBeatState implements PsychUIEventHandler.PsychU
 
 						// If no notes were found, add a new in its place
 						var didAdd:Bool = false;
-						var noteSetupData:Array<Dynamic> = [strumTime, column, 0];
+						var noteSetupData:Array<Dynamic> = [strumTime, encodeGridColumnForTime(column, strumTime), 0];
 						if(typeSelected != null) noteSetupData.push(typeSelected);
 	
 						var noteAdded:MetaNote = createNote(noteSetupData);
@@ -1272,6 +1448,7 @@ class ChartingState extends MusicBeatState implements PsychUIEventHandler.PsychU
 			}
 
 			if(!songFinished) Conductor.songPosition = FlxMath.bound(FlxG.sound.music.time + Conductor.offset, 0, FlxG.sound.music.length - 1);
+			updateDynamicKeyCount();
 			updateScrollY();
 		}
 
@@ -1319,6 +1496,8 @@ class ChartingState extends MusicBeatState implements PsychUIEventHandler.PsychU
 					{
 						copiedNotes = [];
 						copiedEvents = [];
+						copiedNoteLanes = [];
+						copiedNoteSides = [];
 						var pushedNotes:Array<Array<Dynamic>> = [];
 
 						for (note in selectedNotes)
@@ -1328,7 +1507,12 @@ class ChartingState extends MusicBeatState implements PsychUIEventHandler.PsychU
 							var copied:Array<Dynamic> = makeNoteDataCopy(note.songData, note.isEvent);
 							pushedNotes.push(copied);
 							if(note.isEvent) copiedEvents.push(copied);
-							else copiedNotes.push(copied);
+							else
+							{
+								copiedNotes.push(copied);
+								copiedNoteLanes.push(note.noteData);
+								copiedNoteSides.push(note.mustPress ? 0 : 1);
+							}
 						}
 						pushedNotes.sort((a:Array<Dynamic>, b:Array<Dynamic>) -> FlxSort.byValues(FlxSort.ASCENDING, a[0], b[0]));
 						
@@ -1353,7 +1537,8 @@ class ChartingState extends MusicBeatState implements PsychUIEventHandler.PsychU
 						{
 							if(note == null || note.isEvent) continue;
 
-							if(minNoteData > note.songData[1]) minNoteData = note.songData[1];
+							var col:Int = getNoteGridColumn(note);
+							if(minNoteData > col) minNoteData = col;
 							didFind = true;
 						}
 						if(!didFind) minNoteData = 0;
@@ -1366,7 +1551,7 @@ class ChartingState extends MusicBeatState implements PsychUIEventHandler.PsychU
 
 							if(!note.isEvent)
 							{
-								note.changeNoteData(Std.int(note.songData[1] - minNoteData));
+								setNoteGridColumn(note, getNoteGridColumn(note) - Std.int(minNoteData));
 								pushedNotes.push(note);
 							}
 							else pushedEvents.push(cast (note, EventMetaNote));
@@ -1558,7 +1743,7 @@ class ChartingState extends MusicBeatState implements PsychUIEventHandler.PsychU
 							{
 								if(note == null || note.isEvent) continue;
 			
-								var data:Int = note.songData[1];
+								var data:Int = getNoteGridColumn(note);
 								if(isFirst || data < movingNotesMinData) movingNotesMinData = data;
 								if(data > movingNotesMaxData) movingNotesMaxData = data;
 								isFirst = false;
@@ -1577,7 +1762,7 @@ class ChartingState extends MusicBeatState implements PsychUIEventHandler.PsychU
 							{
 								if(note == null || note.isEvent) continue; //Events shouldn't change note data as they don't have one
 		
-								note.changeNoteData(note.songData[1] + diff);
+								setNoteGridColumn(note, getNoteGridColumn(note) + diff);
 								positionNoteXByData(note);
 							}
 						}
@@ -1620,7 +1805,7 @@ class ChartingState extends MusicBeatState implements PsychUIEventHandler.PsychU
 							var closeNotes:Array<MetaNote> = curRenderedNotes.members.filter(function(note:MetaNote)
 							{
 								var chartY:Float = touch.y - note.chartY;
-								return (note.isEvent ? noteData < 0 : note.songData[1] == noteData) && chartY >= 0 && chartY < GRID_SIZE;
+								return (note.isEvent ? noteData < 0 : getNoteGridColumn(note) == noteData) && chartY >= 0 && chartY < GRID_SIZE;
 							});
 							closeNotes.sort(function(a:MetaNote, b:MetaNote) return Math.abs(a.chartY + GRID_SIZE/2 - touch.y) > Math.abs(b.chartY + GRID_SIZE/2 - touch.y) ? 1 : -1);
 		
@@ -1637,7 +1822,7 @@ class ChartingState extends MusicBeatState implements PsychUIEventHandler.PsychU
 									trace('Added note at time: $strumTime');
 									var didAdd:Bool = false;
 		
-									var noteSetupData:Array<Dynamic> = [strumTime, noteData, 0];
+									var noteSetupData:Array<Dynamic> = [strumTime, encodeGridColumnForTime(noteData, strumTime), 0];
 									var typeSelected:String = noteTypes[noteTypeDropDown.selectedIndex].trim();
 									if(typeSelected != null && typeSelected.length > 0)
 										noteSetupData.push(typeSelected);
@@ -1751,7 +1936,7 @@ class ChartingState extends MusicBeatState implements PsychUIEventHandler.PsychU
 						{
 							if(note == null || note.isEvent) continue;
 		
-							var data:Int = note.songData[1];
+							var data:Int = getNoteGridColumn(note);
 							if(isFirst || data < movingNotesMinData) movingNotesMinData = data;
 							if(data > movingNotesMaxData) movingNotesMaxData = data;
 							isFirst = false;
@@ -1770,7 +1955,7 @@ class ChartingState extends MusicBeatState implements PsychUIEventHandler.PsychU
 						{
 							if(note == null || note.isEvent) continue; //Events shouldn't change note data as they don't have one
 	
-							note.changeNoteData(note.songData[1] + diff);
+							setNoteGridColumn(note, getNoteGridColumn(note) + diff);
 							positionNoteXByData(note);
 						}
 					}
@@ -1813,7 +1998,7 @@ class ChartingState extends MusicBeatState implements PsychUIEventHandler.PsychU
 						var closeNotes:Array<MetaNote> = curRenderedNotes.members.filter(function(note:MetaNote)
 						{
 							var chartY:Float = FlxG.mouse.y - note.chartY;
-							return ((note.isEvent && noteData <= -1) ||(note.songData[1] == noteData && !note.isEvent)) && chartY >= 0 && chartY < GRID_SIZE;
+							return ((note.isEvent && noteData <= -1) ||(getNoteGridColumn(note) == noteData && !note.isEvent)) && chartY >= 0 && chartY < GRID_SIZE;
 						});
 						closeNotes.sort(function(a:MetaNote, b:MetaNote) return Math.abs(a.chartY + GRID_SIZE/2 - FlxG.mouse.y) > Math.abs(b.chartY + GRID_SIZE/2 - FlxG.mouse.y) ? 1 : -1);
 	
@@ -1862,7 +2047,7 @@ class ChartingState extends MusicBeatState implements PsychUIEventHandler.PsychU
 								trace('Added note at time: $strumTime');
 								var didAdd:Bool = false;
 	
-								var noteSetupData:Array<Dynamic> = [strumTime, noteData, 0];
+								var noteSetupData:Array<Dynamic> = [strumTime, encodeGridColumnForTime(noteData, strumTime), 0];
 								var selectedNoteType = noteTypeDropDown.selectedIndex != -1 ? noteTypeDropDown.selectedIndex : 0;
 								var typeSelected:String = noteTypes[selectedNoteType].trim();
 								if(typeSelected != null && typeSelected.length > 0)
@@ -1983,7 +2168,7 @@ class ChartingState extends MusicBeatState implements PsychUIEventHandler.PsychU
 
 					if(vortexPlaying)
 					{
-						var strumNote:StrumNote = strumLineNotes.members[note.songData[1]];
+						var strumNote:StrumNote = strumLineNotes.members[getNoteGridColumn(note)];
 						if(strumNote != null)
 						{
 							strumNote.playAnim('confirm', true);
@@ -2454,11 +2639,11 @@ class ChartingState extends MusicBeatState implements PsychUIEventHandler.PsychU
 		var index:Int = low;
 		while(index < notes.length && notes[index].strumTime <= strumTime + 1)
 		{
-			if(notes[index].songData[1] == column) return; // ya hay una nota: no se duplica
+			if(getNoteGridColumn(notes[index]) == column) return; // ya hay una nota: no se duplica
 			index++;
 		}
 
-		var data:Array<Dynamic> = [strumTime, column, 0];
+		var data:Array<Dynamic> = [strumTime, encodeGridColumnForTime(column, strumTime), 0];
 		var typeIndex:Int = noteTypeDropDown.selectedIndex;
 		if(typeIndex > 0 && noteTypes[typeIndex] != null && noteTypes[typeIndex].trim().length > 0)
 			data.push(noteTypes[typeIndex].trim());
@@ -2887,12 +3072,19 @@ class ChartingState extends MusicBeatState implements PsychUIEventHandler.PsychU
 		for (note in picked) minTime = Math.min(minTime, note.strumTime);
 		copiedNotes = [];
 		copiedEvents = [];
+		copiedNoteLanes = [];
+		copiedNoteSides = [];
 		for (note in picked)
 		{
 			var data:Array<Dynamic> = makeNoteDataCopy(note.songData, note.isEvent);
 			data[0] -= minTime;
 			if(note.isEvent) copiedEvents.push(data);
-			else copiedNotes.push(data);
+			else
+			{
+				copiedNotes.push(data);
+				copiedNoteLanes.push(note.noteData);
+				copiedNoteSides.push(note.mustPress ? 0 : 1);
+			}
 		}
 		showOutput('Copiado: ${picked.length}. Ve a otra sección y toca PEGAR.');
 	}
@@ -3420,17 +3612,19 @@ class ChartingState extends MusicBeatState implements PsychUIEventHandler.PsychU
 		notes = [];
 		events = [];
 		undoActions = [];
+		invalidateKeyCountChangesCache();
 		Note.clearEditorFrames();
 		EventMetaNote.clearIconCache();
+
+		for (eventNum => event in PlayState.SONG.events)
+			if(event != null && (cachedSectionTimes.length < 1 || event[0] < cachedSectionTimes[cachedSectionTimes.length-1])) //dont spawn events over the time limit
+				events.push(createEvent(event));
+		invalidateKeyCountChangesCache();
 
 		for (secNum => section in PlayState.SONG.notes)
 			for (note in section.sectionNotes)
 				if(note != null)
 					notes.push(createNote(note, secNum));
-
-		for (eventNum => event in PlayState.SONG.events)
-			if(event != null && (cachedSectionTimes.length < 1 || event[0] < cachedSectionTimes[cachedSectionTimes.length-1])) //dont spawn events over the time limit
-				events.push(createEvent(event));
 
 		notes.sort(PlayState.sortByTime);
 		events.sort(PlayState.sortByTime);
@@ -3457,7 +3651,7 @@ class ChartingState extends MusicBeatState implements PsychUIEventHandler.PsychU
 		var section = PlayState.SONG.notes[secNum];
 
 		var daStrumTime:Float = note[0];
-		var keyCount:Int = getActiveKeyCount();
+		var keyCount:Int = getKeyCountAtTime(daStrumTime);
 		var rawNoteData:Int = Std.int(note[1]);
 		var gottaHitNote:Bool = (rawNoteData > -1 && rawNoteData < keyCount);
 
@@ -3784,12 +3978,12 @@ class ChartingState extends MusicBeatState implements PsychUIEventHandler.PsychU
 
 	function positionNoteXByData(note:MetaNote, ?data:Null<Int> = null)
 	{
-		if(data == null) data = note.songData[1];
+		var gridColumn:Int = (data != null) ? data : getNoteGridColumn(note);
 
 		var noteX:Float = gridBg.x + (GRID_SIZE - note.width) / 2;
 		if(SHOW_EVENT_COLUMN) noteX += GRID_SIZE;
 
-		noteX += GRID_SIZE * data;
+		noteX += GRID_SIZE * gridColumn;
 		note.x = noteX;
 		//trace(gridBg.x, noteX);
 	}
@@ -4357,8 +4551,7 @@ class ChartingState extends MusicBeatState implements PsychUIEventHandler.PsychU
 		resetSelectedNotes();
 		if (replace)
 		{
-			var clipKeyCount:Int = getActiveKeyCount();
-			var oldNotes = clip.useNotes ? notes.filter(n -> n != null && n.strumTime >= from && n.strumTime < to && (clip.side == 0 || (n.songData[1] < clipKeyCount) == (clip.side == 1))) : [];
+			var oldNotes = clip.useNotes ? notes.filter(n -> n != null && n.strumTime >= from && n.strumTime < to && (clip.side == 0 || n.mustPress == (clip.side == 1))) : [];
 			var oldEvents = clip.useEvents ? events.filter(e -> e != null && e.strumTime >= from && e.strumTime < to) : [];
 			// Una sola pasada (quitar una por una se traba con muchas notas)
 			if (oldNotes.length > 0)
@@ -4380,7 +4573,9 @@ class ChartingState extends MusicBeatState implements PsychUIEventHandler.PsychU
 			var beat:Float = base + item.beat;
 			if (beat >= total) { skipped++; continue; }
 			var data:Array<Dynamic> = item.data.copy();
-			data[0] = timeAt(beat);
+			var newTime:Float = timeAt(beat);
+			data[1] = encodeLaneSideForTime(item.lane, item.side, newTime);
+			data[0] = newTime;
 			if (item.length > 0) data[2] = timeAt(beat + item.length) - data[0];
 			var note = createNote(data, sectionAt(beat));
 			notes.push(note);
@@ -4436,6 +4631,8 @@ class ChartingState extends MusicBeatState implements PsychUIEventHandler.PsychU
 			if(affectNotes.checked)
 			{
 				copiedNotes = [];
+				copiedNoteLanes = [];
+				copiedNoteSides = [];
 				for (note in notes)
 				{
 					if(note.strumTime >= curSectionTime && note.strumTime < nextSectionTime)
@@ -4443,6 +4640,8 @@ class ChartingState extends MusicBeatState implements PsychUIEventHandler.PsychU
 						var dataCopy:Array<Dynamic> = makeNoteDataCopy(note.songData, false);
 						dataCopy[0] = note.strumTime - curSectionTime;
 						copiedNotes.push(dataCopy);
+						copiedNoteLanes.push(note.noteData);
+						copiedNoteSides.push(note.mustPress ? 0 : 1);
 						notesCopyNum++;
 					}
 				}
@@ -4579,10 +4778,14 @@ class ChartingState extends MusicBeatState implements PsychUIEventHandler.PsychU
 		{
 			var lastCopiedNotes = copiedNotes;
 			var lastCopiedEvents = copiedEvents;
+			var lastCopiedLanes = copiedNoteLanes;
+			var lastCopiedSides = copiedNoteSides;
 			copyNotesOnSection(Std.int(copyLastSecStepper.value), false);
 			pasteCopiedNotesToSection(affectNotes.checked, affectEvents.checked);
 			copiedNotes = lastCopiedNotes;
 			copiedEvents = lastCopiedEvents;
+			copiedNoteLanes = lastCopiedLanes;
+			copiedNoteSides = lastCopiedSides;
 		});
 		copyLastSecButton.resize(80, 26);
 		copyLastSecStepper = new PsychUINumericStepper(objX + 110, objY + 2, 1, 1, -999, 999, 0);
@@ -4590,14 +4793,11 @@ class ChartingState extends MusicBeatState implements PsychUIEventHandler.PsychU
 		objY += 40;
 		var swapSectionButton:PsychUIButton = new PsychUIButton(objX, objY, 'Swap Section', function()
 		{
-			var maxData:Int = GRID_COLUMNS_PER_PLAYER * GRID_PLAYERS;
 			for (note in curRenderedNotes)
 			{
 				if(note != null && !note.isEvent)
 				{
-					var data:Int = note.songData[1] + GRID_COLUMNS_PER_PLAYER;
-					if(data >= maxData) data -= maxData;
-					note.changeNoteData(data);
+					note.setLaneAndSide(note.noteData, !note.mustPress);
 					positionNoteXByData(note);
 				}
 			}
@@ -4611,15 +4811,16 @@ class ChartingState extends MusicBeatState implements PsychUIEventHandler.PsychU
 				if(note == null || note.isEvent) continue;
 
 				//First figure out if there are notes on more than one player's sides to cancel operation early
+				var noteSide:Int = note.mustPress ? 0 : 1;
 				if(side > -1)
 				{
-					if(Math.floor(note.songData[1] / GRID_COLUMNS_PER_PLAYER) != side)
+					if(noteSide != side)
 					{
 						showOutput('You cannot press this button with notes on more than one side.');
 						return;
 					}
 				}
-				else side = Math.floor(note.songData[1] / GRID_COLUMNS_PER_PLAYER);
+				else side = noteSide;
 			}
 
 			var pushedNotes:Array<MetaNote> = [];
@@ -4632,7 +4833,7 @@ class ChartingState extends MusicBeatState implements PsychUIEventHandler.PsychU
 					if(i == side) continue;
 
 					var songDataCopy:Array<Dynamic> = note.songData.copy();
-					songDataCopy[1] = note.noteData + i * GRID_COLUMNS_PER_PLAYER;
+					songDataCopy[1] = encodeLaneSideForTime(note.noteData, i, note.strumTime);
 					var newNote = createNote(songDataCopy);
 					notes.push(newNote);
 					pushedNotes.push(newNote);
@@ -4650,8 +4851,8 @@ class ChartingState extends MusicBeatState implements PsychUIEventHandler.PsychU
 			{
 				if(note == null || note.isEvent) continue;
 
-				var data:Int = Std.int(note.songData[1]);
-				note.changeNoteData((Math.floor(data / GRID_COLUMNS_PER_PLAYER) * GRID_COLUMNS_PER_PLAYER) + GRID_COLUMNS_PER_PLAYER - note.noteData - 1);
+				var mirroredLane:Int = GRID_COLUMNS_PER_PLAYER - note.noteData - 1;
+				note.setLaneAndSide(mirroredLane, note.mustPress);
 				positionNoteXByData(note);
 			}
 			softReloadNotes(true);
@@ -4765,11 +4966,14 @@ class ChartingState extends MusicBeatState implements PsychUIEventHandler.PsychU
 		var evs:Array<EventMetaNote> = [];
 		if(canCopyNotes && copiedNotes.length > 0)
 		{
-			for (note in copiedNotes)
+			for (idx => note in copiedNotes)
 			{
 				if(note == null) continue;
 				var dataCopy:Array<Dynamic> = makeNoteDataCopy(note, false);
 				dataCopy[0] += curSectionTime;
+				var lane:Int = idx < copiedNoteLanes.length ? copiedNoteLanes[idx] : (Std.int(dataCopy[1]) % Song.getKeyCount(PlayState.SONG));
+				var side:Int = idx < copiedNoteSides.length ? copiedNoteSides[idx] : (Std.int(dataCopy[1]) >= Song.getKeyCount(PlayState.SONG) ? 1 : 0);
+				dataCopy[1] = encodeLaneSideForTime(lane, side, dataCopy[0]);
 
 				var createdNote = createNote(dataCopy, curSec);
 				notes.push(createdNote);
@@ -6712,6 +6916,8 @@ class ChartingState extends MusicBeatState implements PsychUIEventHandler.PsychU
 		}
 		setSongPlaying(false);
 		chartEditorSave.flush(); //just in case a random crash happens before loading
+		updateDynamicKeyCount();
+		updateChartData();
 
 		openSubState(new EditorPlayState(cast notes, [vocals, opponentVocals]));
 		upperBox.isMinimized = true;
@@ -6760,6 +6966,7 @@ class ChartingState extends MusicBeatState implements PsychUIEventHandler.PsychU
 
 	override function destroy()
 	{
+		if(instance == this) instance = null;
 		Note.globalRgbShaders = [];
 		backend.NoteTypesConfig.clearNoteTypesData();
 
@@ -6962,7 +7169,8 @@ class ChartingState extends MusicBeatState implements PsychUIEventHandler.PsychU
 					notes.push(note);
 					selectedNotes.push(note);
 					note.songData[0] = note.strumTime;
-					note.songData[1] = note.chartNoteData;
+					if(!note.isEvent)
+						note.applyKeyCountEncoding(getKeyCountAtTime(note.strumTime));
 				}
 			}
 			notes.sort(PlayState.sortByTime);

@@ -112,6 +112,33 @@ class Note extends FlxSprite
 		return idx;
 	}
 
+	/** Remaps this note to a different lane (0..keyCount-1), updating its color/animation. */
+	public function setLaneData(newLane:Int, ?reloadVisual:Bool = true):Void
+	{
+		if(noteData == newLane) return;
+		var oldAnimName:String = (animation != null && animation.curAnim != null) ? animation.curAnim.name : null;
+		noteData = newLane;
+		if(noteData > -1)
+		{
+			if(rgbShader != null && rgbShader.parent != null && globalRgbShaders.contains(rgbShader.parent))
+				rgbShader = new RGBShaderReference(this, initializeGlobalRGBShader(noteData));
+			if(reloadVisual)
+			{
+				reloadNote();
+				if(animation != null)
+				{
+					if(isSustainNote)
+					{
+						var suffix:String = (oldAnimName != null && oldAnimName.indexOf('end') >= 0) ? 'holdend' : 'hold';
+						animation.play(colArray[getVisualIndex(noteData)] + suffix);
+					}
+					else
+						animation.play(colArray[getVisualIndex(noteData)] + 'Scroll');
+				}
+			}
+		}
+	}
+
 	/** Updates shared arrow scale/width so N lanes fit on screen (4K keeps the classic size). */
 	public static function configureMetrics(keyCount:Int, ?baseScale:Float = null):Void
 	{

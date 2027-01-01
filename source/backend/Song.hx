@@ -37,6 +37,12 @@ typedef SwagSong =
 	@:optional var opponents:Array<String>;
 }
 
+typedef KeyCountChange = {
+	var time:Float;
+	var keyCount:Int;
+	var order:Int;
+}
+
 typedef SwagSection =
 {
 	var sectionNotes:Array<Dynamic>;
@@ -92,6 +98,76 @@ class Song
 		var count:Int = Std.int(parsed);
 		if (count < MIN_KEY_COUNT) count = MIN_KEY_COUNT;
 		if (count > MAX_KEY_COUNT) count = MAX_KEY_COUNT;
+		return count;
+	}
+
+	public static inline var CHANGE_KEY_COUNT_EVENT:String = 'Change Key Count';
+
+	/** Parses a key count value from an event (clamped to 4..18). Returns fallback if invalid. */
+	public static function parseKeyCountValue(raw:Dynamic, ?fallback:Int = -1):Int
+	{
+		if (raw == null) return fallback;
+		var num:Null<Float> = Std.parseFloat(Std.string(raw).trim());
+		if (num == null || Math.isNaN(num)) return fallback;
+		var count:Int = Std.int(num);
+		if (count < MIN_KEY_COUNT) count = MIN_KEY_COUNT;
+		if (count > MAX_KEY_COUNT) count = MAX_KEY_COUNT;
+		return count;
+	}
+
+	/** Extracts all "Change Key Count" events from a raw events array, sorted by time. */
+	public static function getKeyCountChangesFromList(rawEvents:Array<Dynamic>):Array<KeyCountChange>
+	{
+		var changes:Array<KeyCountChange> = [];
+		if (rawEvents == null) return changes;
+		for (ev in rawEvents)
+		{
+			if (ev == null || !Std.isOfType(ev, Array)) continue;
+			var evArr:Array<Dynamic> = cast ev;
+			if (evArr.length < 2) continue;
+			var time:Null<Float> = Std.parseFloat(Std.string(evArr[0]));
+			if (time == null || Math.isNaN(time)) continue;
+			var subList:Dynamic = evArr[1];
+			if (!Std.isOfType(subList, Array)) continue;
+			for (sub in (cast subList : Array<Dynamic>))
+			{
+				if (sub == null || !Std.isOfType(sub, Array)) continue;
+				var subArr:Array<Dynamic> = cast sub;
+				if (subArr.length < 1 || subArr[0] != CHANGE_KEY_COUNT_EVENT) continue;
+				var val:Dynamic = subArr.length > 1 ? subArr[1] : null;
+				var count:Int = parseKeyCountValue(val, -1);
+				if (count > 0)
+					changes.push({time: time, keyCount: count, order: changes.length});
+			}
+		}
+		changes.sort(function(a:KeyCountChange, b:KeyCountChange):Int
+		{
+			if (a.time == b.time) return a.order - b.order;
+			return a.time < b.time ? -1 : 1;
+		});
+		return changes;
+	}
+
+	/** Extracts all "Change Key Count" events from the chart's events array, sorted by time. */
+	public static function getKeyCountChanges(song:SwagSong):Array<KeyCountChange>
+	{
+		if (song == null) return [];
+		var raw:Dynamic = Reflect.field(song, 'events');
+		if (raw == null || !Std.isOfType(raw, Array)) return [];
+		return getKeyCountChangesFromList(cast raw);
+	}
+
+	/** Returns the active key count at a chart time based on the base keyCount and Change Key Count events. */
+	public static function getKeyCountAtTime(song:SwagSong, time:Float, ?changes:Array<KeyCountChange>):Int
+	{
+		var count:Int = getKeyCount(song);
+		if (time == null || Math.isNaN(time)) return count;
+		if (changes == null) changes = getKeyCountChanges(song);
+		for (change in changes)
+		{
+			if (change.time <= time + 0.0001) count = change.keyCount;
+			else break;
+		}
 		return count;
 	}
 
