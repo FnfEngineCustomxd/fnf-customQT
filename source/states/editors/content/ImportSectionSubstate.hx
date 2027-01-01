@@ -381,7 +381,7 @@ class ImportSectionSubstate extends MusicBeatSubstate
 		var to:Float = targetTime(Math.min(clip.length, room));
 		var existing:Int = 0;
 		for (note in mine.notes)
-			if (note[0] >= from - 1 && note[0] < to - 1 && affected(Std.int(note[1]), clip.side)) existing++;
+			if (note[0] >= from - 1 && note[0] < to - 1 && affected(Std.int(note[1]), clip.side, note[0])) existing++;
 
 		var text:String = 'La otra dura ${clock(times[times.length - 1])}. La tuya dura ${clock(myLength)}.\n'
 			+ 'COPIAS: secciones ${first + 1} a ${last + 1} (${clock(times[first])} a ${clock(times[last + 1])})\n'
