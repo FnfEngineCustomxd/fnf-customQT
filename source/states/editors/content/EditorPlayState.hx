@@ -24,6 +24,8 @@ class EditorPlayState extends MusicBeatSubstate
 	var startingSong:Bool = true;
 
 	var playbackRate:Float = 1;
+	/** Último valor del reloj de audio visto en update; detecta congelamientos del reloj en móvil. */
+	var lastAudioClock:Float = -1;
 	var inst:FlxSound = new FlxSound();
 	var vocals:FlxSound;
 	var opponentVocals:FlxSound;
@@ -212,13 +214,29 @@ class EditorPlayState extends MusicBeatSubstate
 		}
 		else
 		{
-			Conductor.songPosition += elapsed * 1000 * playbackRate;
-			if (Conductor.songPosition >= 0)
+			// FIX DESYNC: igual que en PlayState, el tiempo avanza con el frame
+			// y el reloj de audio solo corrige poco a poco (en móvil se congela
+			// unos frames y luego salta, frenando/acelerando las notas).
+			var deltaMs:Float = elapsed * 1000 * playbackRate;
+			Conductor.songPosition += deltaMs;
+			if (Conductor.songPosition >= 0 && inst.playing)
 			{
-				var timeDiff:Float = Math.abs((inst.time + Conductor.offset) - Conductor.songPosition);
-				Conductor.songPosition = FlxMath.lerp(inst.time + Conductor.offset, Conductor.songPosition, Math.exp(-elapsed * 2.5));
+				var target:Float = inst.time + Conductor.offset;
+				if (target > lastAudioClock)
+				{
+					lastAudioClock = target;
+					var lerped:Float = target + (Conductor.songPosition - target) * Math.exp(-elapsed * 2.5);
+					var maxBack:Float = Conductor.songPosition - deltaMs * 0.25;
+					var maxFwd:Float = Conductor.songPosition + deltaMs * 0.5;
+					Conductor.songPosition = FlxMath.bound(lerped, maxBack, maxFwd);
+				}
+
+				var timeDiff:Float = Math.abs(target - Conductor.songPosition);
 				if (timeDiff > 1000 * playbackRate)
+				{
 					Conductor.songPosition = Conductor.songPosition + 1000 * FlxMath.signOf(timeDiff);
+					lastAudioClock = target;
+				}
 			}
 		}
 
@@ -345,6 +363,8 @@ class EditorPlayState extends MusicBeatSubstate
 		vocals.play();
 		opponentVocals.play();
 		inst.time = vocals.time = opponentVocals.time = startPos - Conductor.offset;
+		// Tras el seek el reloj de audio parte limpio
+		lastAudioClock = inst.time + Conductor.offset;
 
 		// Song duration in a float, useful for the time left feature
 		songLength = inst.length;

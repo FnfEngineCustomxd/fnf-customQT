@@ -144,16 +144,26 @@ class HScript extends Iris
 
 		// Some very commonly used classes
 		set('Type', Type);
+		set('Std', Std);
+		set('Reflect', Reflect);
+		set('Date', Date);
+		set('Json', haxe.Json);
 		#if sys
 		set('File', File);
 		set('FileSystem', FileSystem);
+		set('NativeFileSystem', NativeFileSystem);
 		#end
 		set('FlxG', flixel.FlxG);
 		set('FlxMath', flixel.math.FlxMath);
 		set('FlxSprite', flixel.FlxSprite);
+		set('FlxSpriteGroup', flixel.group.FlxSpriteGroup);
+		set('FlxTypedGroup', flixel.group.FlxGroup.FlxTypedGroup);
+		set('FlxSound', flixel.sound.FlxSound);
 		set('FlxText', flixel.text.FlxText);
 		set('FlxCamera', flixel.FlxCamera);
 		set('PsychCamera', backend.PsychCamera);
+		set('FlxPoint', flixel.math.FlxPoint);
+		set('FlxRect', flixel.util.FlxRect);
 		set('FlxTimer', flixel.util.FlxTimer);
 		set('FlxTween', flixel.tweens.FlxTween);
 		set('FlxEase', flixel.tweens.FlxEase);
@@ -167,6 +177,12 @@ class HScript extends Iris
 		set('MainMenuState', MainMenuState);
 		set('StoryMenuState', StoryMenuState);
 		set('ClientPrefs', ClientPrefs);
+		set('CoolUtil', CoolUtil);
+		set('Difficulty', Difficulty);
+		set('Mods', Mods);
+		set('WeekData', WeekData);
+		set('Highscore', Highscore);
+		set('Language', Language);
 		#if ACHIEVEMENTS_ALLOWED
 		set('Achievements', Achievements);
 		#end

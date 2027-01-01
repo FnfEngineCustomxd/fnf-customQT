@@ -157,6 +157,15 @@ class FunkinLua {
 			#else
 			set('playbackRate', 1);
 			#end
+
+			// Variables de velocidad de scroll
+			set('songSpeed', game.songSpeed);
+			set('songSpeedType', game.songSpeedType);
+
+			// Estado del juego
+			set('chartingMode', PlayState.chartingMode);
+			set('endedSong', game.endingSong);
+			set('startingSong', game.startingSong);
 	
 			set('guitarHeroSustains', game.guitarHeroSustains);
 			set('instakillOnMiss', game.instakillOnMiss);
@@ -211,6 +220,12 @@ class FunkinLua {
 		// build target (windows, mac, linux, etc.)
 		set('buildTarget', LuaUtils.getBuildTarget());
 
+		// Rutas útiles para las funciones de archivos con absolute=true
+		#if MODS_ALLOWED
+		set('modsPath', Paths.mods());
+		#end
+		set('savePath', CoolUtil.getSavePath());
+
 		//
 		Lua_helper.add_callback(lua, "getRunningScripts", function() {
 			var runningScripts:Array<String> = [];
@@ -263,6 +278,23 @@ class FunkinLua {
 					if(luaInstance.scriptName == luaPath)
 						return luaInstance.call(funcName, args);
 
+			// También puede llamar funciones de scripts .hx/.hxs que estén corriendo
+			#if HSCRIPT_ALLOWED
+			var scriptPath:String = findScript(luaFile, '.hx');
+			if(scriptPath != null)
+			{
+				for (script in game.hscriptArray)
+				{
+					if(script.origin == scriptPath)
+					{
+						var ret = script.call(funcName, args);
+						if (ret != null)
+							return ret.returnValue;
+						return null;
+					}
+				}
+			}
+			#end
 			return null;
 		});
 		Lua_helper.add_callback(lua, "isRunning", function(scriptFile:String) {
@@ -1166,6 +1198,37 @@ class FunkinLua {
 			game.timeBar.setColors(left_color, right_color);
 		});
 
+		// Cámaras personalizadas: crea una cámara nueva con el tag dado,
+		// usable en setObjectCamera/setProperty(..., 'cameras') como cualquier otra
+		Lua_helper.add_callback(lua, "makeLuaCamera", function(tag:String) {
+			var variables = MusicBeatState.getVariables();
+			if(variables.exists(tag))
+			{
+				var existing:Dynamic = variables.get(tag);
+				if(Std.isOfType(existing, FlxCamera))
+				{
+					luaTrace('makeLuaCamera: $tag already exists!', false, false, FlxColor.RED);
+					return;
+				}
+			}
+			var camera:FlxCamera = new FlxCamera();
+			camera.bgColor.alpha = 0;
+			FlxG.cameras.add(camera, false);
+			variables.set(tag, camera);
+		});
+		Lua_helper.add_callback(lua, "removeLuaCamera", function(tag:String) {
+			var variables = MusicBeatState.getVariables();
+			var cam:Dynamic = variables.get(tag);
+			if(cam != null && Std.isOfType(cam, FlxCamera))
+			{
+				FlxG.cameras.remove(cast(cam, FlxCamera));
+				variables.remove(tag);
+				return true;
+			}
+			luaTrace('removeLuaCamera: $tag is not a camera or doesn\'t exist!', false, false, FlxColor.RED);
+			return false;
+		});
+
 		Lua_helper.add_callback(lua, "setObjectCamera", function(obj:String, camera:String = 'game') {
 			var real:FlxBasic = game.getLuaObject(obj);
 			if(real != null) {
@@ -1819,6 +1882,9 @@ class FunkinLua {
 		{
 			return scriptFile;
 		}
+		// Fallback: los scripts Haxe también pueden usar la extensión .hxs
+		if(ext == '.hx')
+			return findScript(scriptFile.substr(0, scriptFile.length - 3), '.hxs');
 		return null;
 	}
 

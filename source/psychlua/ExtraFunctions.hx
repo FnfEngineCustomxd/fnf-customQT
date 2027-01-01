@@ -319,5 +319,274 @@ class ExtraFunctions
 		Lua_helper.add_callback(lua, "getRandomBool", function(chance:Float = 50) {
 			return FlxG.random.bool(chance);
 		});
+
+		// ============ JSON ============
+		// Convert.toLua transforma objetos anónimos y arrays de Haxe en tablas Lua,
+		// así que parseJson devuelve tablas usables directamente desde Lua.
+		Lua_helper.add_callback(lua, "parseJson", function(jsonString:String):Dynamic {
+			if (jsonString == null || jsonString.length < 1)
+			{
+				FunkinLua.luaTrace('parseJson: No JSON string specified!', false, false, FlxColor.RED);
+				return null;
+			}
+			try
+			{
+				return tjson.TJSON.parse(jsonString);
+			}
+			catch (e:Dynamic)
+			{
+				FunkinLua.luaTrace('parseJson: Error parsing JSON: $e', false, false, FlxColor.RED);
+				return null;
+			}
+		});
+		// Al revés: recibe una tabla Lua (o valor) y devuelve un String JSON
+		Lua_helper.add_callback(lua, "stringifyJson", function(value:Dynamic, ?pretty:Bool = false):String {
+			try
+			{
+				if (pretty)
+					return haxe.Json.stringify(value, null, '  ');
+				return haxe.Json.stringify(value);
+			}
+			catch (e:Dynamic)
+			{
+				FunkinLua.luaTrace('stringifyJson: Error converting to JSON: $e', false, false, FlxColor.RED);
+				return null;
+			}
+		});
+		// Lee un archivo (resolviendo mods) y lo parsea como JSON en un paso
+		Lua_helper.add_callback(lua, "getJsonFromFile", function(path:String, ?ignoreModFolders:Bool = false):Dynamic {
+			var data:String = Paths.getTextFromFile(path, ignoreModFolders);
+			if (data == null)
+			{
+				FunkinLua.luaTrace('getJsonFromFile: File not found: $path', false, false, FlxColor.RED);
+				return null;
+			}
+			try
+			{
+				return tjson.TJSON.parse(data);
+			}
+			catch (e:Dynamic)
+			{
+				FunkinLua.luaTrace('getJsonFromFile: Error parsing $path: $e', false, false, FlxColor.RED);
+				return null;
+			}
+		});
+
+		// ============ Archivos y carpetas ============
+		// Añade contenido al final de un archivo sin borrar lo que ya tenía
+		Lua_helper.add_callback(lua, "appendFile", function(path:String, content:String, ?absolute:Bool = false) {
+			try
+			{
+				var targetPath:String = path;
+				#if MODS_ALLOWED
+				if (!absolute)
+					targetPath = Paths.mods(path);
+				#end
+				var old:String = NativeFileSystem.exists(targetPath) ? NativeFileSystem.getContent(targetPath) : '';
+				File.saveContent(targetPath, old + content);
+				return true;
+			}
+			catch (e:Dynamic)
+			{
+				FunkinLua.luaTrace("appendFile: Error trying to append to " + path + ": " + e, false, false, FlxColor.RED);
+			}
+			return false;
+		});
+		// Copia un archivo a otra ruta
+		Lua_helper.add_callback(lua, "copyFile", function(from:String, to:String, ?absolute:Bool = false) {
+			try
+			{
+				var src:String = absolute ? from : Paths.getPath(from, TEXT);
+				var dst:String = to;
+				#if MODS_ALLOWED
+				if (!absolute)
+					dst = Paths.mods(to);
+				#end
+				if (!NativeFileSystem.exists(src))
+				{
+					FunkinLua.luaTrace('copyFile: File not found: $from', false, false, FlxColor.RED);
+					return false;
+				}
+				File.saveContent(dst, NativeFileSystem.getContent(src));
+				return true;
+			}
+			catch (e:Dynamic)
+			{
+				FunkinLua.luaTrace("copyFile: Error trying to copy " + from + ": " + e, false, false, FlxColor.RED);
+			}
+			return false;
+		});
+		// Mueve/renombra un archivo (copiar + borrar el original)
+		Lua_helper.add_callback(lua, "moveFile", function(from:String, to:String, ?absolute:Bool = false) {
+			try
+			{
+				var src:String = absolute ? from : Paths.getPath(from, TEXT);
+				var dst:String = to;
+				#if MODS_ALLOWED
+				if (!absolute)
+					dst = Paths.mods(to);
+				#end
+				if (!NativeFileSystem.exists(src))
+				{
+					FunkinLua.luaTrace('moveFile: File not found: $from', false, false, FlxColor.RED);
+					return false;
+				}
+				File.saveContent(dst, NativeFileSystem.getContent(src));
+				NativeFileSystem.deleteFile(src);
+				return true;
+			}
+			catch (e:Dynamic)
+			{
+				FunkinLua.luaTrace("moveFile: Error trying to move " + from + ": " + e, false, false, FlxColor.RED);
+			}
+			return false;
+		});
+		// Tamaño de un archivo en bytes (-1 si no existe)
+		Lua_helper.add_callback(lua, "getFileSize", function(path:String, ?absolute:Bool = false) {
+			#if sys
+			try
+			{
+				var p:String = absolute ? path : Paths.getPath(path, TEXT);
+				if (NativeFileSystem.exists(p))
+				{
+					var st = NativeFileSystem.stat(p);
+					if (st != null)
+						return st.size;
+				}
+			}
+			catch (e:Dynamic) {}
+			#end
+			return -1;
+		});
+		// Crea una carpeta
+		Lua_helper.add_callback(lua, "createDirectory", function(path:String, ?absolute:Bool = false) {
+			try
+			{
+				var target:String = path;
+				#if MODS_ALLOWED
+				if (!absolute)
+					target = Paths.mods(path);
+				#end
+				if (!NativeFileSystem.exists(target))
+				{
+					NativeFileSystem.createDirectory(target);
+					return true;
+				}
+				FunkinLua.luaTrace('createDirectory: Directory already exists: $path');
+			}
+			catch (e:Dynamic)
+			{
+				FunkinLua.luaTrace("createDirectory: Error trying to create " + path + ": " + e, false, false, FlxColor.RED);
+			}
+			return false;
+		});
+		// ¿Existe esta carpeta?
+		Lua_helper.add_callback(lua, "directoryExists", function(path:String, ?absolute:Bool = false) {
+			#if sys
+			try
+			{
+				var p:String = absolute ? path : Paths.getPath(path, TEXT);
+				return NativeFileSystem.isDirectory(p);
+			}
+			catch (e:Dynamic) {}
+			#end
+			return false;
+		});
+		// Borra una carpeta (por defecto con todo su contenido)
+		Lua_helper.add_callback(lua, "deleteDirectory", function(path:String, ?recursive:Bool = true, ?absolute:Bool = false) {
+			#if sys
+			try
+			{
+				var target:String = absolute ? path : Paths.getPath(path, TEXT);
+				if (!NativeFileSystem.isDirectory(target))
+				{
+					FunkinLua.luaTrace('deleteDirectory: Directory not found: $path', false, false, FlxColor.RED);
+					return false;
+				}
+				if (recursive)
+					deleteDirRec(target);
+				NativeFileSystem.deleteDirectory(target);
+				return true;
+			}
+			catch (e:Dynamic)
+			{
+				FunkinLua.luaTrace("deleteDirectory: Error trying to delete " + path + ": " + e, false, false, FlxColor.RED);
+			}
+			#end
+			return false;
+		});
+		// Lista el contenido de una carpeta resolviendo la ruta contra los mods
+		// (a diferencia de directoryFileList, que solo acepta rutas literales);
+		// con recursive=true devuelve rutas relativas de todos los subdirectorios
+		Lua_helper.add_callback(lua, "getFolderContents", function(folder:String, ?recursive:Bool = false, ?absolute:Bool = false) {
+			var list:Array<String> = [];
+			#if sys
+			try
+			{
+				var target:String = absolute ? folder : Paths.getPath(folder, TEXT);
+				if (NativeFileSystem.isDirectory(target))
+				{
+					if (!recursive)
+					{
+						for (file in NativeFileSystem.readDirectory(target))
+							if (!list.contains(file))
+								list.push(file);
+					}
+					else
+					{
+						var queue:Array<String> = [target];
+						while (queue.length > 0)
+						{
+							var dir:String = queue.shift();
+							for (entry in NativeFileSystem.readDirectory(dir))
+							{
+								var full:String = haxe.io.Path.join([dir, entry]);
+								if (NativeFileSystem.isDirectory(full))
+									queue.push(full);
+								var rel:String = full.substr(target.length + 1);
+								if (!list.contains(rel))
+									list.push(rel);
+							}
+						}
+					}
+				}
+			}
+			catch (e:Dynamic)
+			{
+				FunkinLua.luaTrace("getFolderContents: Error reading " + folder + ": " + e, false, false, FlxColor.RED);
+			}
+			#end
+			return list;
+		});
+
+		// ============ Mods ============
+		// Lista de mods instalados (carpetas de mods/)
+		Lua_helper.add_callback(lua, "getModsList", function() {
+			#if MODS_ALLOWED
+			return Mods.getModDirectories();
+			#end
+			return [];
+		});
+		// Lista de mods activados en modsList.txt
+		Lua_helper.add_callback(lua, "getEnabledMods", function() {
+			#if MODS_ALLOWED
+			return Mods.parseList().enabled;
+			#end
+			return [];
+		});
 	}
+
+	#if sys
+	private static function deleteDirRec(target:String):Void
+	{
+		for (entry in NativeFileSystem.readDirectory(target))
+		{
+			var full:String = haxe.io.Path.join([target, entry]);
+			if (NativeFileSystem.isDirectory(full))
+				deleteDirRec(full);
+			else
+				NativeFileSystem.deleteFile(full);
+		}
+	}
+	#end
 }

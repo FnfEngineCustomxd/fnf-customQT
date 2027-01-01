@@ -299,6 +299,27 @@ class NativeFileSystem
 		#end
 	}
 
+	// Not available without sys
+	public static function deleteDirectory(s:String)
+	{
+		#if NATIVE_LOOKUP
+		sys.FileSystem.deleteDirectory(addCwd(s));
+		#else
+		trace("We have no FileSystem under us! We can't delete this!");
+		#end
+	}
+
+	// Not available without sys
+	public static function stat(s:String):Dynamic
+	{
+		#if NATIVE_LOOKUP
+		return sys.FileSystem.stat(addCwd(s));
+		#else
+		trace("We have no FileSystem under us! We can't stat this!");
+		return null;
+		#end
+	}
+
 	/**
 		Adds the current root dir to the path.
 

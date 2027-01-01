@@ -109,6 +109,13 @@ class PlayState extends MusicBeatState
 	public var songSpeedType:String = "multiplicative";
 	public var noteKillOffset:Float = 350;
 
+	/**
+	 * Último valor del reloj de audio (music.time + offset) leído en update.
+	 * Sirve para detectar cuándo el reloj de audio se "congela" unos frames
+	 * (típico en Android) y no dejar que arrastre el tiempo de la canción.
+	 */
+	var lastAudioClock:Float = -1;
+
 	public var playbackRate(default, set):Float = 1;
 
 	public var boyfriendGroup:FlxSpriteGroup;
@@ -550,7 +557,7 @@ class PlayState extends MusicBeatState
 			#end
 
 			#if HSCRIPT_ALLOWED
-			if (file.toLowerCase().endsWith('.hx'))
+			if (file.toLowerCase().endsWith('.hx') || file.toLowerCase().endsWith('.hxs'))
 				initHScript(folder + file);
 			#end
 		}
@@ -574,7 +581,10 @@ class PlayState extends MusicBeatState
 		#if (LUA_ALLOWED || HSCRIPT_ALLOWED)
 		// STAGE SCRIPTS
 		#if LUA_ALLOWED startLuasNamed('stages/' + curStage + '.lua'); #end
-		#if HSCRIPT_ALLOWED startHScriptsNamed('stages/' + curStage + '.hx'); #end
+		#if HSCRIPT_ALLOWED
+		startHScriptsNamed('stages/' + curStage + '.hx');
+		startHScriptsNamed('stages/' + curStage + '.hxs');
+		#end
 
 		// CHARACTER SCRIPTS (all unique characters in the chart)
 		var startedCharScripts:Array<String> = [];
@@ -735,9 +745,15 @@ class PlayState extends MusicBeatState
 
 		#if HSCRIPT_ALLOWED
 		for (notetype in noteTypes)
+		{
 			startHScriptsNamed('custom_notetypes/' + notetype + '.hx');
+			startHScriptsNamed('custom_notetypes/' + notetype + '.hxs');
+		}
 		for (event in eventsPushed)
+		{
 			startHScriptsNamed('custom_events/' + event + '.hx');
+			startHScriptsNamed('custom_events/' + event + '.hxs');
+		}
 		#end
 		noteTypes = null;
 		eventsPushed = null;
@@ -764,7 +780,7 @@ class PlayState extends MusicBeatState
 			#end
 
 			#if HSCRIPT_ALLOWED
-			if (file.toLowerCase().endsWith('.hx'))
+			if (file.toLowerCase().endsWith('.hx') || file.toLowerCase().endsWith('.hxs'))
 				initHScript(folder + file);
 			#end
 		}
@@ -895,6 +911,8 @@ class PlayState extends MusicBeatState
 		}
 		songSpeed = value;
 		noteKillOffset = Math.max(Conductor.stepCrochet, 350 / songSpeed * playbackRate);
+		// Mantiene la variable songSpeed al día en scripts al cambiarla en runtime
+		setOnScripts('songSpeed', value);
 		return value;
 	}
 
@@ -1039,32 +1057,35 @@ class PlayState extends MusicBeatState
 		}
 		#end
 
-		// HScript
+		// HScript (soporta .hx y .hxs)
 		#if HSCRIPT_ALLOWED
-		var doPush:Bool = false;
-		var scriptFile:String = 'characters/' + name + '.hx';
-		#if MODS_ALLOWED
-		var replacePath:String = Paths.modFolders(scriptFile);
-		if (NativeFileSystem.exists(replacePath))
+		for (ext in ['.hx', '.hxs'])
 		{
-			scriptFile = replacePath;
-			doPush = true;
-		}
-		else
-		#end
-		{
-			scriptFile = Paths.getSharedPath(scriptFile);
-			if (NativeFileSystem.exists(scriptFile))
+			var doPush:Bool = false;
+			var scriptFile:String = 'characters/' + name + ext;
+			#if MODS_ALLOWED
+			var replacePath:String = Paths.modFolders(scriptFile);
+			if (NativeFileSystem.exists(replacePath))
+			{
+				scriptFile = replacePath;
 				doPush = true;
-		}
-
-		if (doPush)
-		{
-			if (Iris.instances.exists(scriptFile))
-				doPush = false;
+			}
+			else
+			#end
+			{
+				scriptFile = Paths.getSharedPath(scriptFile);
+				if (NativeFileSystem.exists(scriptFile))
+					doPush = true;
+			}
 
 			if (doPush)
-				initHScript(scriptFile);
+			{
+				if (Iris.instances.exists(scriptFile))
+					doPush = false;
+
+				if (doPush)
+					initHScript(scriptFile);
+			}
 		}
 		#end
 	}
@@ -1743,6 +1764,8 @@ class PlayState extends MusicBeatState
 		else
 			opponentVocals.pause();
 		Conductor.songPosition = time;
+		// Tras un seek, el reloj de audio parte limpio: evita correcciones falsas
+		lastAudioClock = FlxG.sound.music.time + Conductor.offset;
 	}
 
 	public function startNextDialogue()
@@ -1762,6 +1785,7 @@ class PlayState extends MusicBeatState
 	function startSong():Void
 	{
 		startingSong = false;
+		setOnScripts('startingSong', false);
 
 		@:privateAccess
 		FlxG.sound.playMusic(inst._sound, 1, false);
@@ -2280,25 +2304,30 @@ override function closeSubState()
 	}
 }
 
-#if DISCORD_ALLOWED
+// Hooks de focus disponibles para scripts en todas las builds
 override public function onFocus():Void
 {
 	super.onFocus();
+	callOnScripts('onFocus');
+	#if DISCORD_ALLOWED
 	if (!paused && health > 0)
 	{
 		resetRPC(Conductor.songPosition > 0.0);
 	}
+	#end
 }
 
 override public function onFocusLost():Void
 {
 	super.onFocusLost();
+	callOnScripts('onFocusLost');
+	#if DISCORD_ALLOWED
 	if (!paused && health > 0 && autoUpdateRPC)
 	{
 		DiscordClient.changePresence(detailsPausedText, SONG.song + " (" + storyDifficultyText + ")", iconP2.getCharacter());
 	}
+	#end
 }
-#end
 
 // Updating Discord Rich Presence.
 public var autoUpdateRPC:Bool = true; // performance setting for custom RPC things
@@ -2331,6 +2360,7 @@ function resyncVocals():Void
 	FlxG.sound.music.play();
 	#if FLX_PITCH FlxG.sound.music.pitch = playbackRate; #end
 	Conductor.songPosition = FlxG.sound.music.time + Conductor.offset;
+	lastAudioClock = Conductor.songPosition;
 
 	var checkVocals = [vocals, opponentVocals];
 	for (voc in checkVocals)
@@ -2429,13 +2459,39 @@ override public function update(elapsed:Float)
 
 	if (startedCountdown && !paused)
 	{
-		Conductor.songPosition += elapsed * 1000 * playbackRate;
-		if (Conductor.songPosition >= Conductor.offset)
+		// FIX DESYNC: en móvil el reloj del audio se congela unos frames y luego
+		// salta de golpe. Antes el lerp sin límites seguía ese reloj a ciegas:
+		// las notas se frenaban (reloj congelado) y luego llegaban rapidísimo
+		// (salto acumulado). Ahora el tiempo SIEMPRE avanza con el frame y el
+		// audio solo puede corregirlo poco a poco.
+		var deltaMs:Float = elapsed * 1000 * playbackRate;
+		Conductor.songPosition += deltaMs;
+
+		var music = FlxG.sound.music;
+		if (music != null && music.playing && Conductor.songPosition >= Conductor.offset)
 		{
-			Conductor.songPosition = FlxMath.lerp(FlxG.sound.music.time + Conductor.offset, Conductor.songPosition, Math.exp(-elapsed * 5));
-			var timeDiff:Float = Math.abs((FlxG.sound.music.time + Conductor.offset) - Conductor.songPosition);
-			if (timeDiff > 1000 * playbackRate)
-				Conductor.songPosition = FlxG.sound.music.time + Conductor.offset;
+			var target:Float = music.time + Conductor.offset;
+
+			// Solo corrige si el reloj de audio realmente avanzó este frame;
+			// si se congeló, se ignora y se recupera cuando vuelva a moverse.
+			if (target > lastAudioClock)
+			{
+				lastAudioClock = target;
+				var lerped:Float = target + (Conductor.songPosition - target) * Math.exp(-elapsed * 5);
+
+				// Nunca más lento que 75% ni más rápido que 150% en un frame:
+				// las notas no se frenan en seco ni "vuelan" tras un salto.
+				var maxBack:Float = Conductor.songPosition - deltaMs * 0.25;
+				var maxFwd:Float = Conductor.songPosition + deltaMs * 0.5;
+				Conductor.songPosition = FlxMath.bound(lerped, maxBack, maxFwd);
+			}
+
+			// Desync enorme (más de 1s): resincroniza de golpe, no queda otra.
+			if (Math.abs(target - Conductor.songPosition) > 1000 * playbackRate)
+			{
+				Conductor.songPosition = target;
+				lastAudioClock = target;
+			}
 		}
 	}
 
@@ -3361,6 +3417,7 @@ public function endSong()
 	timeTxt.visible = false;
 	canPause = false;
 	endingSong = true;
+	setOnScripts('endedSong', true);
 	camZooming = false;
 	inCutscene = false;
 	updateTime = false;

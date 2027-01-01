@@ -519,9 +519,16 @@ class LuaUtils
 	}
 
 	public static function cameraFromString(cam:String):FlxCamera {
-		switch(cam.toLowerCase()) {
-			case 'camhud' | 'hud': return PlayState.instance.camHUD;
-			case 'camother' | 'other': return PlayState.instance.camOther;
+		if(cam != null) {
+			switch(cam.toLowerCase()) {
+				case 'camhud' | 'hud': return PlayState.instance.camHUD;
+				case 'camother' | 'other': return PlayState.instance.camOther;
+				case 'camgame' | 'game': return PlayState.instance.camGame;
+			}
+			// Cámaras creadas por scripts (makeLuaCamera/setVar): se buscan por tag
+			var customCam:Dynamic = MusicBeatState.getVariables().get(cam);
+			if(Std.isOfType(customCam, FlxCamera))
+				return customCam;
 		}
 		return PlayState.instance.camGame;
 	}

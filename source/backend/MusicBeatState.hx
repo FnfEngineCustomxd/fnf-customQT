@@ -164,11 +164,14 @@ class MusicBeatState extends FlxState
 			}
 		}
 
-		if(FlxG.save.data != null) FlxG.save.data.fullscreen = FlxG.fullscreen;
-		
-		stagesFunc(function(stage:BaseStage) {
-			stage.update(elapsed);
-		});
+		// PERF: solo escribe en el save si cambió (antes escribía cada frame)
+		if (FlxG.save.data != null && FlxG.save.data.fullscreen != FlxG.fullscreen)
+			FlxG.save.data.fullscreen = FlxG.fullscreen;
+
+		// PERF: bucle directo en vez de stagesFunc (la closure se aloca cada frame)
+		for (stage in stages)
+			if (stage != null && stage.exists && stage.active)
+				stage.update(elapsed);
 
 		super.update(elapsed);
 	}
@@ -262,11 +265,16 @@ class MusicBeatState extends FlxState
 
 	public function stepHit():Void
 	{
-		stagesFunc(function(stage:BaseStage) {
-			stage.curStep = curStep;
-			stage.curDecStep = curDecStep;
-			stage.stepHit();
-		});
+		// PERF: bucle directo en vez de stagesFunc (sin alocar closures)
+		for (stage in stages)
+		{
+			if (stage != null && stage.exists && stage.active)
+			{
+				stage.curStep = curStep;
+				stage.curDecStep = curDecStep;
+				stage.stepHit();
+			}
+		}
 
 		if (curStep % 4 == 0)
 			beatHit();
@@ -276,20 +284,30 @@ class MusicBeatState extends FlxState
 	public function beatHit():Void
 	{
 		//trace('Beat: ' + curBeat);
-		stagesFunc(function(stage:BaseStage) {
-			stage.curBeat = curBeat;
-			stage.curDecBeat = curDecBeat;
-			stage.beatHit();
-		});
+		// PERF: bucle directo en vez de stagesFunc (sin alocar closures)
+		for (stage in stages)
+		{
+			if (stage != null && stage.exists && stage.active)
+			{
+				stage.curBeat = curBeat;
+				stage.curDecBeat = curDecBeat;
+				stage.beatHit();
+			}
+		}
 	}
 
 	public function sectionHit():Void
 	{
 		//trace('Section: ' + curSection + ', Beat: ' + curBeat + ', Step: ' + curStep);
-		stagesFunc(function(stage:BaseStage) {
-			stage.curSection = curSection;
-			stage.sectionHit();
-		});
+		// PERF: bucle directo en vez de stagesFunc (sin alocar closures)
+		for (stage in stages)
+		{
+			if (stage != null && stage.exists && stage.active)
+			{
+				stage.curSection = curSection;
+				stage.sectionHit();
+			}
+		}
 	}
 
 	public function stagesFunc(func:BaseStage->Void)

@@ -24,6 +24,19 @@ class Conductor
 
 	public static var bpmChangeMap:Array<BPMChangeEvent> = [];
 
+	/**
+	 * Objeto por defecto reutilizable para getBPMFromSeconds/getBPMFromStep.
+	 * PERF: evita alocar un BPMChangeEvent nuevo en cada llamada; estas
+	 * funciones se llaman cada frame (updateCurStep) y devuelven datos que
+	 * solo se leen, nunca se modifican.
+	 */
+	static var defaultChange:BPMChangeEvent = {
+		stepTime: 0,
+		songTime: 0,
+		bpm: bpm,
+		stepCrochet: stepCrochet
+	};
+
 	public static function judgeNote(arr:Array<Rating>, diff:Float=0):Rating // die
 	{
 		var data:Array<Rating> = arr;
@@ -40,32 +53,34 @@ class Conductor
 	}
 
 	public static function getBPMFromSeconds(time:Float){
-		var lastChange:BPMChangeEvent = {
-			stepTime: 0,
-			songTime: 0,
-			bpm: bpm,
-			stepCrochet: stepCrochet
-		}
-		for (i in 0...Conductor.bpmChangeMap.length)
+		// PERF: devuelve el objeto reutilizable o la entrada del mapa sin
+		// alocar nada; el mapa está ordenado por songTime, así que sale en
+		// cuanto pasa el tiempo buscado (early-exit).
+		defaultChange.bpm = bpm;
+		defaultChange.stepCrochet = stepCrochet;
+		var lastChange:BPMChangeEvent = defaultChange;
+		var map:Array<BPMChangeEvent> = Conductor.bpmChangeMap;
+		for (i in 0...map.length)
 		{
-			if (time >= Conductor.bpmChangeMap[i].songTime)
-				lastChange = Conductor.bpmChangeMap[i];
+			if (time < map[i].songTime)
+				break;
+			lastChange = map[i];
 		}
 
 		return lastChange;
 	}
 
 	public static function getBPMFromStep(step:Float){
-		var lastChange:BPMChangeEvent = {
-			stepTime: 0,
-			songTime: 0,
-			bpm: bpm,
-			stepCrochet: stepCrochet
-		}
-		for (i in 0...Conductor.bpmChangeMap.length)
+		// PERF: igual que getBPMFromSeconds, sin alocar y con early-exit
+		defaultChange.bpm = bpm;
+		defaultChange.stepCrochet = stepCrochet;
+		var lastChange:BPMChangeEvent = defaultChange;
+		var map:Array<BPMChangeEvent> = Conductor.bpmChangeMap;
+		for (i in 0...map.length)
 		{
-			if (Conductor.bpmChangeMap[i].stepTime<=step)
-				lastChange = Conductor.bpmChangeMap[i];
+			if (map[i].stepTime > step)
+				break;
+			lastChange = map[i];
 		}
 
 		return lastChange;
