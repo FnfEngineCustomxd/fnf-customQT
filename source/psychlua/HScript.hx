@@ -163,7 +163,7 @@ class HScript extends Iris
 		set('FlxCamera', flixel.FlxCamera);
 		set('PsychCamera', backend.PsychCamera);
 		set('FlxPoint', flixel.math.FlxPoint);
-		set('FlxRect', flixel.util.FlxRect);
+		set('FlxRect', flixel.math.FlxRect);
 		set('FlxTimer', flixel.util.FlxTimer);
 		set('FlxTween', flixel.tweens.FlxTween);
 		set('FlxEase', flixel.tweens.FlxEase);
@@ -180,7 +180,7 @@ class HScript extends Iris
 		set('CoolUtil', CoolUtil);
 		set('Difficulty', Difficulty);
 		set('Mods', Mods);
-		set('WeekData', WeekData);
+		set('WeekData', backend.WeekData);
 		set('Highscore', Highscore);
 		set('Language', Language);
 		#if ACHIEVEMENTS_ALLOWED
