@@ -24,7 +24,6 @@ class KBDodge extends FlxBasic
 	static final ATTACK_SOUNDS:Array<String> = [
 		'hazard/attack', 'hazard/attack-double', 'hazard/attack-triple', 'hazard/attack-quadruple', 'hazard/attack-quintuple', 'hazard/attack-sixtuple'
 	];
-	// OJO: se aplica SIEMPRE después de updateHitbox(), porque updateHitbox() sobrescribe el offset
 	public static final ALERT_OFFSETS:Array<Array<Float>> = [[0, 0], [70, 5], [150, 56], [152, 38], [0, 0], [0, 0]];
 
 	public var dodgeDuration:Float = 0.222;
@@ -59,6 +58,7 @@ class KBDodge extends FlxBasic
 	/** La sierra propia usa nombres distintos: se centra en el boyfriend. */
 	var freeSaw:Bool = false;
 	var freeAlert:Bool = false;
+	var freeAlertScale:Float = 1;
 	var alertHide:FlxTimer = new FlxTimer();
 	var sawHide:FlxTimer = new FlxTimer();
 
@@ -112,6 +112,7 @@ class KBDodge extends FlxBasic
 			if (freeAlert)
 			{
 				KBSkins.fit(alert, 450);
+				freeAlertScale = alert.scale.x;
 				KBSkins.placeAlert(alert);
 			}
 		}
@@ -125,21 +126,11 @@ class KBDodge extends FlxBasic
 
 		alert5 = makeAlert(pickImage('hazard/qt-port/Attack_alert_QUINTU', 'hazard/qt-port/attack_alert_QUINTUPLE'));
 		if (alert5.frames != null)
-		{
-			var scale5:Float = getAlertScale(5);
-			alert5.scale.set(scale5, scale5);
-			alert5.updateHitbox();
 			alert5.animation.addByPrefix('5', 'Attack_alert-QN', 24, false);
-		}
 
 		alert6 = makeAlert(pickImage('hazard/qt-port/Attack_alert_SEXT', 'hazard/qt-port/attack_alert_SIXTUPLE'));
 		if (alert6.frames != null)
-		{
-			var scale6:Float = getAlertScale(6);
-			alert6.scale.set(scale6, scale6);
-			alert6.updateHitbox();
 			alert6.animation.addByPrefix('6', 'Attack_alert-DS', 24, false);
-		}
 
 		saw = new FlxSprite(-860, 630);
 		if (ClientPrefs.data.kbSawVisible)
@@ -195,13 +186,52 @@ class KBDodge extends FlxBasic
 			game.add(vignette);
 	}
 
+	public static function alertSize(level:Int):Float
+	{
+		var value:Dynamic = Reflect.field(ClientPrefs.data, 'kbAlertSize$level');
+		return value == null ? 1 : value;
+	}
+
+	/**
+	 * Cambia el tamaño sin mover el centro de la alerta.
+	 * Llamar después de animation.play(). Con tamaño 1 queda igual que el original.
+	 */
+	public static function resizeAlert(spr:FlxSprite, level:Int, ox:Float, oy:Float):Void
+	{
+		var scale:Float = 1.5 * alertSize(level);
+		spr.scale.set(scale, scale);
+		spr.offset.set(ox + (spr.frameWidth * 0.5 - spr.origin.x) * (scale - 1.5),
+			oy + (spr.frameHeight * 0.5 - spr.origin.y) * (scale - 1.5));
+	}
+
+	/** Ajuste propio de un nivel; axis es 'X' o 'Y'. */
+	public static function levelOffset(axis:String, level:Int):Float
+	{
+		var value:Dynamic = Reflect.field(ClientPrefs.data, 'kbAlertLevel$axis$level');
+		return value == null ? 0 : value;
+	}
+
+	/** Coloca la alerta de un nivel. Con la opción apagada usa la posición común. */
+	public static function placeLevel(spr:FlxSprite, level:Int, free:Bool):Void
+	{
+		if (free)
+			KBSkins.placeAlert(spr);
+		else
+			spr.setPosition(FlxG.width - 770 + ClientPrefs.data.kbAlertX, 205 + ClientPrefs.data.kbAlertY);
+		if (ClientPrefs.data.kbAlertSeparate)
+		{
+			spr.x += levelOffset('X', level);
+			spr.y += levelOffset('Y', level);
+		}
+	}
+
 	function makeAlert(path:String, ?custom:FlxAtlasFrames):FlxSprite
 	{
 		var spr:FlxSprite = new FlxSprite(FlxG.width - 770 + ClientPrefs.data.kbAlertX, 205 + ClientPrefs.data.kbAlertY);
 		spr.frames = custom != null ? custom : Paths.getSparrowAtlas(path);
 		if (spr.frames != null)
 		{
-			spr.scale.set(1.5, 1.5); // base scale, will be overridden per-level in showAlert
+			spr.scale.set(1.5, 1.5);
 			spr.updateHitbox();
 			spr.antialiasing = ClientPrefs.data.antialiasing;
 		}
@@ -210,23 +240,9 @@ class KBDodge extends FlxBasic
 		return spr;
 	}
 
-	/** Devuelve la escala guardada para el nivel de alerta dado (1..6). */
-	function getAlertScale(level:Int):Float
-	{
-		var prefs = ClientPrefs.data;
-		return switch (Std.int(Math.max(1, Math.min(6, level))))
-		{
-			case 1: prefs.kbAlertScale1;
-			case 2: prefs.kbAlertScale2;
-			case 3: prefs.kbAlertScale3;
-			case 4: prefs.kbAlertScale4;
-			case 5: prefs.kbAlertScale5;
-			default: prefs.kbAlertScale6;
-		};
-	}
-
 	// Usa la ruta del Lua y, si no existe, la que usa KBDodge2
 	@:allow(objects.KBDodge2)
+	@:allow(substates.KBPositionSubState)
 	static function pickImage(main:String, fallback:String):String
 		return Paths.fileExists('images/$main.png', AssetType.IMAGE) ? main : fallback;
 
@@ -392,16 +408,12 @@ class KBDodge extends FlxBasic
 		if (ClientPrefs.data.kbAlertVisible && target.frames != null)
 		{
 			target.visible = true;
-			if (!freeAlert)
-			{
-				var scale:Float = getAlertScale(level);
-				target.scale.set(scale, scale);
-				target.updateHitbox();
-				// El offset va DESPUÉS de updateHitbox(): si no, updateHitbox() lo borra
-				// y cada nivel de alerta queda en una posición distinta
-				target.offset.set(ALERT_OFFSETS[level - 1][0], ALERT_OFFSETS[level - 1][1]);
-			}
 			target.animation.play(Std.string(level), true);
+			if (freeAlert)
+				target.scale.set(freeAlertScale * alertSize(level), freeAlertScale * alertSize(level));
+			else
+				resizeAlert(target, level, ALERT_OFFSETS[level - 1][0], ALERT_OFFSETS[level - 1][1]);
+			placeLevel(target, level, freeAlert);
 			if (customAlert != null)
 				alertHide.start(KBSkins.showTime(target, 0.6) / game.playbackRate, function(_) target.visible = false);
 		}

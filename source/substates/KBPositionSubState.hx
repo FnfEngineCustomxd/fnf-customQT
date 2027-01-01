@@ -25,19 +25,22 @@ class KBPositionSubState extends MusicBeatSubstate
 	var startX:Float;
 	var startY:Float;
 	var freeAlert:Bool = false;
-	var freeSaw:Bool = false;
+	var level:Int = 1;
+	var separate:Bool = false;
+	var startLevels:Array<Array<Float>> = [];
 	var dragging:Bool = false;
 	var lastX:Float = 0;
 	var lastY:Float = 0;
 	var holdTime:Float = 0;
 	var wait:Int = 5; // ignora el toque que abrió el menú
-	// Para alertas: nivel actual en preview (1..6)
-	var alertLevel:Int = 1;
 
 	public function new(moveSaw:Bool)
 	{
 		super();
 		this.moveSaw = moveSaw;
+		separate = !moveSaw && ClientPrefs.data.kbAlertSeparate;
+		for (i in 1...7)
+			startLevels.push([KBDodge.levelOffset('X', i), KBDodge.levelOffset('Y', i)]);
 		startX = moveSaw ? ClientPrefs.data.kbSawX : ClientPrefs.data.kbAlertX;
 		startY = moveSaw ? ClientPrefs.data.kbSawY : ClientPrefs.data.kbAlertY;
 	}
@@ -47,6 +50,7 @@ class KBPositionSubState extends MusicBeatSubstate
 	var uiCam:flixel.FlxCamera;
 	var stageCam:flixel.FlxCamera;
 	var bf:Character;
+	var freeSaw:Bool = false;
 	var sawState:String = 'prepare';
 	var replayWait:Float = 0;
 	var mouseWasVisible:Bool = false;
@@ -74,9 +78,9 @@ class KBPositionSubState extends MusicBeatSubstate
 			makeButton(FlxG.width - 420, FlxG.height - 140, 0xFF7040A0, 'PREPARE');
 			makeButton(FlxG.width - 210, FlxG.height - 140, 0xFFA04070, 'ATTACK');
 		}
-		else
+
+		if (separate)
 		{
-			// Selector de nivel de alerta (1..6)
 			makeButton(FlxG.width - 420, FlxG.height - 140, 0xFF7040A0, 'LEVEL-');
 			makeButton(FlxG.width - 210, FlxG.height - 140, 0xFF7040A0, 'LEVEL+');
 		}
@@ -85,12 +89,6 @@ class KBPositionSubState extends MusicBeatSubstate
 		makeButton(30, FlxG.height - 140, 0xFF2040A0, 'LEFT');
 		makeButton(230, FlxG.height - 140, 0xFF2040A0, 'RIGHT');
 		makeButton(130, FlxG.height - 70, 0xFF2040A0, 'DOWN');
-		// Botones de escala (solo para alertas)
-		if (!moveSaw)
-		{
-			makeButton(FlxG.width - 840, FlxG.height - 140, 0xFF4080A0, 'SIZE-');
-			makeButton(FlxG.width - 840, FlxG.height - 70, 0xFF4080A0, 'SIZE+');
-		}
 		makeButton(FlxG.width - 630, FlxG.height - 70, 0xFFB02020, 'RESET');
 		makeButton(FlxG.width - 420, FlxG.height - 70, 0xFF606060, 'CANCEL');
 		makeButton(FlxG.width - 210, FlxG.height - 70, 0xFF208030, 'SAVE');
@@ -109,48 +107,37 @@ class KBPositionSubState extends MusicBeatSubstate
 			fitView();
 	}
 
-	/** Devuelve la escala guardada para el nivel de alerta dado (1..6). */
-	function getAlertScale(level:Int):Float
-	{
-		var prefs = ClientPrefs.data;
-		return switch (Std.int(Math.max(1, Math.min(6, level))))
-		{
-			case 1: prefs.kbAlertScale1;
-			case 2: prefs.kbAlertScale2;
-			case 3: prefs.kbAlertScale3;
-			case 4: prefs.kbAlertScale4;
-			case 5: prefs.kbAlertScale5;
-			default: prefs.kbAlertScale6;
-		};
-	}
-
 	function makeAlert():Void
 	{
 		var custom = KBSkins.load(KBSkins.ALERT);
 		freeAlert = custom != null && !KBSkins.isOriginalLayout(custom, KBSkins.ALERT);
-		preview.frames = custom != null ? custom : Paths.getSparrowAtlas('hazard/qt-port/attack_alert_NEW');
+		var path:String = 'hazard/qt-port/attack_alert_NEW';
+		if (level == 5)
+			path = KBDodge.pickImage('hazard/qt-port/Attack_alert_QUINTU', 'hazard/qt-port/attack_alert_QUINTUPLE');
+		else if (level == 6)
+			path = KBDodge.pickImage('hazard/qt-port/Attack_alert_SEXT', 'hazard/qt-port/attack_alert_SIXTUPLE');
+		preview.frames = custom != null ? custom : Paths.getSparrowAtlas(path);
+		var name:String = Std.string(level);
 		if (freeAlert)
 		{
 			KBSkins.addAlertAnims(preview, custom, ['1', '2', '3', '4', '5', '6']);
-			preview.animation.play(Std.string(alertLevel));
+			preview.animation.play(name);
 			preview.animation.pause();
 			KBSkins.fit(preview, 450);
+			preview.scale.scale(KBDodge.alertSize(level));
 		}
 		else if (preview.frames != null)
 		{
-			var scale:Float = getAlertScale(alertLevel);
-			preview.scale.set(scale, scale);
+			preview.scale.set(1.5, 1.5);
 			preview.updateHitbox();
-			preview.offset.set(0, 0);
-			// Animaciones por defecto para cada nivel
-			preview.animation.addByPrefix('1', 'kb_attack_animation_alert-single', 24, false);
-			preview.animation.addByPrefix('2', 'kb_attack_animation_alert-double', 24, false);
-			preview.animation.addByPrefix('3', 'kb_attack_animation_alert-triple', 24, false);
-			preview.animation.addByPrefix('4', 'kb_attack_animation_alert-quad', 24, false);
-			preview.animation.addByPrefix('5', 'Attack_alert-QN', 24, false);
-			preview.animation.addByPrefix('6', 'Attack_alert-DS', 24, false);
-			preview.animation.play(Std.string(alertLevel));
+			var prefixes:Array<String> = [
+				'kb_attack_animation_alert-single', 'kb_attack_animation_alert-double', 'kb_attack_animation_alert-triple',
+				'kb_attack_animation_alert-quad', 'Attack_alert-QN', 'Attack_alert-DS'
+			];
+			preview.animation.addByPrefix(name, prefixes[level - 1], 24, false);
+			preview.animation.play(name);
 			preview.animation.pause();
+			KBDodge.resizeAlert(preview, level, KBDodge.ALERT_OFFSETS[level - 1][0], KBDodge.ALERT_OFFSETS[level - 1][1]);
 		}
 		else
 			preview.makeGraphic(250, 200, FlxColor.RED);
@@ -316,45 +303,16 @@ class KBPositionSubState extends MusicBeatSubstate
 
 		if (moveSaw)
 			placeSaw(x, y);
-		else if (freeAlert)
+		else
+			KBDodge.placeLevel(preview, level, freeAlert);
+
+		if (separate)
 		{
-			// Cambiar animación al nivel actual
-			if (preview.animation.getByName(Std.string(alertLevel)) != null)
-			{
-				preview.animation.play(Std.string(alertLevel));
-				preview.animation.pause();
-			}
-			KBSkins.placeAlert(preview);
-		}
-		else if (preview.frames != null)
-		{
-			// Cambiar animación y escala al nivel actual
-			if (preview.animation.getByName(Std.string(alertLevel)) != null)
-			{
-				preview.animation.play(Std.string(alertLevel));
-				preview.animation.pause();
-			}
-			var scale:Float = getAlertScale(alertLevel);
-			preview.scale.set(scale, scale);
-			preview.updateHitbox();
-			// Mismo orden que KBDodge.showAlert(): el offset SIEMPRE después de updateHitbox(),
-			// así la preview se ve exactamente como en la partida
-			preview.offset.set(KBDodge.ALERT_OFFSETS[alertLevel - 1][0], KBDodge.ALERT_OFFSETS[alertLevel - 1][1]);
-			preview.setPosition(FlxG.width - 770 + x, 205 + y);
+			x = KBDodge.levelOffset('X', level);
+			y = KBDodge.levelOffset('Y', level);
 		}
 
-		var levelInfo:String = '';
-		var scaleInfo:String = '';
-		if (!moveSaw)
-		{
-			levelInfo = '\nLevel: ${alertLevel} (LEVEL+/- to change)';
-			if (!freeAlert)
-			{
-				var scale:Float = getAlertScale(alertLevel);
-				scaleInfo = '\nScale: ${scale} (SIZE+/- to change)';
-			}
-		}
-		info.text = (moveSaw ? 'MOVE SAWBLADES - ' + (sawState == 'fire' ? 'ATTACK' : 'PREPARE') : 'MOVE ALERTS') + levelInfo + scaleInfo + '\nDrag anywhere or use the buttons.\nX: ${Std.int(x)}   Y: ${Std.int(y)}';
+		info.text = (moveSaw ? 'MOVE SAWBLADES - ' + (sawState == 'fire' ? 'ATTACK' : 'PREPARE') : (separate ? 'MOVE ALERT ' + level : 'MOVE ALERTS')) + '\nDrag anywhere or use the buttons.\nX: ${Std.int(x)}   Y: ${Std.int(y)}';
 	}
 
 	function setOffsets(x:Float, y:Float):Void
@@ -363,6 +321,11 @@ class KBPositionSubState extends MusicBeatSubstate
 		{
 			ClientPrefs.data.kbSawX = x;
 			ClientPrefs.data.kbSawY = y;
+		}
+		else if (separate)
+		{
+			Reflect.setField(ClientPrefs.data, 'kbAlertLevelX$level', x);
+			Reflect.setField(ClientPrefs.data, 'kbAlertLevelY$level', y);
 		}
 		else
 		{
@@ -376,6 +339,8 @@ class KBPositionSubState extends MusicBeatSubstate
 	{
 		if (moveSaw)
 			setOffsets(ClientPrefs.data.kbSawX + dx, ClientPrefs.data.kbSawY + dy);
+		else if (separate)
+			setOffsets(KBDodge.levelOffset('X', level) + dx, KBDodge.levelOffset('Y', level) + dy);
 		else
 			setOffsets(ClientPrefs.data.kbAlertX + dx, ClientPrefs.data.kbAlertY + dy);
 	}
@@ -383,7 +348,16 @@ class KBPositionSubState extends MusicBeatSubstate
 	function exit(save:Bool):Void
 	{
 		if (!save)
-			setOffsets(startX, startY);
+		{
+			if (separate)
+				for (i in 1...7)
+				{
+					Reflect.setField(ClientPrefs.data, 'kbAlertLevelX$i', startLevels[i - 1][0]);
+					Reflect.setField(ClientPrefs.data, 'kbAlertLevelY$i', startLevels[i - 1][1]);
+				}
+			else
+				setOffsets(startX, startY);
+		}
 		ClientPrefs.saveSettings();
 		FlxG.sound.play(Paths.sound(save ? 'confirmMenu' : 'cancelMenu'));
 		close();
@@ -475,47 +449,22 @@ class KBPositionSubState extends MusicBeatSubstate
 				case 'DOWN': move(0, step);
 				case 'PREPARE': if (justPressed) showSaw('prepare');
 				case 'ATTACK': if (justPressed) showSaw('fire');
-				case 'LEVEL-':
-					if (!moveSaw && justPressed)
-					{
-						alertLevel = Std.int(Math.max(1, alertLevel - 1));
-						refresh();
-					}
-				case 'LEVEL+':
-					if (!moveSaw && justPressed)
-					{
-						alertLevel = Std.int(Math.min(6, alertLevel + 1));
-						refresh();
-					}
-				case 'SIZE-':
-					if (!moveSaw && justPressed)
-					{
-						var field:String = 'kbAlertScale${alertLevel}';
-						Reflect.setField(ClientPrefs.data, field, Math.max(0.1, Reflect.field(ClientPrefs.data, field) - 0.1));
-						refresh();
-					}
-				case 'SIZE+':
-					if (!moveSaw && justPressed)
-					{
-						var field:String = 'kbAlertScale${alertLevel}';
-						Reflect.setField(ClientPrefs.data, field, Math.min(3.0, Reflect.field(ClientPrefs.data, field) + 0.1));
-						refresh();
-					}
 				case 'RESET':
 					if (justPressed)
 					{
-						setOffsets(0, 0);
-						if (!moveSaw)
-						{
-							// Reset all alert scales to default
-							for (i in 1...7)
-								Reflect.setField(ClientPrefs.data, 'kbAlertScale${i}', 1.5);
-							alertLevel = 1;
-						}
+						if (separate) // vuelve al sitio original solo este nivel
+							setOffsets(-ClientPrefs.data.kbAlertX, -ClientPrefs.data.kbAlertY);
+						else
+							setOffsets(0, 0);
 						if (moveSaw)
 							fitView();
-						else
-							refresh();
+					}
+				case 'LEVEL-' | 'LEVEL+':
+					if (justPressed)
+					{
+						level = Std.int(Math.max(1, Math.min(6, level + (action == 'LEVEL+' ? 1 : -1))));
+						makeAlert();
+						refresh();
 					}
 				case 'CANCEL': if (justPressed) exit(false);
 				case 'SAVE': if (justPressed) exit(true);

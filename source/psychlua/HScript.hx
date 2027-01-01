@@ -162,7 +162,7 @@ class HScript extends Iris
 		set('FlxText', flixel.text.FlxText);
 		set('FlxCamera', flixel.FlxCamera);
 		set('PsychCamera', backend.PsychCamera);
-		set('FlxPoint', flixel.math.FlxPoint);
+		set('FlxPoint', CustomFlxPoint);
 		set('FlxRect', flixel.math.FlxRect);
 		set('FlxTimer', flixel.util.FlxTimer);
 		set('FlxTween', flixel.tweens.FlxTween);
@@ -584,6 +584,24 @@ class CustomFlxColor {
 
 	public static function fromString(str:String):Int
 		return cast FlxColor.fromString(str);
+}
+
+// FlxPoint is an abstract on the flixel fork this engine uses,
+// so it cannot be passed to scripts as a value; this wrapper exposes it to them
+class CustomFlxPoint extends flixel.math.FlxBasePoint
+{
+	public function new(x:Float = 0, y:Float = 0)
+	{
+		super(x, y);
+	}
+
+	// Recycle or create a new point from the pool
+	public static function get(x:Float = 0, y:Float = 0):FlxPoint
+		return FlxPoint.get(x, y);
+
+	// Create a point that is automatically put back into the pool once used
+	public static function weak(x:Float = 0, y:Float = 0):FlxPoint
+		return FlxPoint.weak(x, y);
 }
 
 class CustomInterp extends crowplexus.hscript.Interp

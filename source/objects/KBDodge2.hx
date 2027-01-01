@@ -93,21 +93,7 @@ class KBDodge2 extends FlxBasic
 	/** La sierra propia usa nombres distintos: se centra en el boyfriend. */
 	var freeSaw:Bool = false;
 	var freeAlert:Bool = false;
-
-	/** Devuelve la escala guardada para el nivel de alerta dado (1..6). */
-	function getAlertScale(level:Int):Float
-	{
-		var prefs = ClientPrefs.data;
-		return switch (Std.int(Math.max(1, Math.min(6, level))))
-		{
-			case 1: prefs.kbAlertScale1;
-			case 2: prefs.kbAlertScale2;
-			case 3: prefs.kbAlertScale3;
-			case 4: prefs.kbAlertScale4;
-			case 5: prefs.kbAlertScale5;
-			default: prefs.kbAlertScale6;
-		};
-	}
+	var freeAlertScale:Float = 1;
 	var alertHide:FlxTimer = new FlxTimer();
 	var sawHide:FlxTimer = new FlxTimer();
 
@@ -166,18 +152,15 @@ class KBDodge2 extends FlxBasic
 			if (freeAlert)
 			{
 				KBSkins.fit(alert, 450);
+				freeAlertScale = alert.scale.x;
 				KBSkins.placeAlert(alert);
 			}
 			else
-			{
-				var scale1:Float = getAlertScale(1);
-				alert.scale.set(scale1, scale1);
-			}
+				alert.scale.set(1.5, 1.5);
 		}
 		else if (alert.frames != null)
 		{
-			var scale1:Float = getAlertScale(1);
-			alert.scale.set(scale1, scale1);
+			alert.scale.set(1.5, 1.5);
 			alert.antialiasing = aa;
 			alert.animation.addByPrefix('alert', 'kb_attack_animation_alert-single', 24, false);
 			alert.animation.addByPrefix('alert-CARELESS', 'kb_attack_animation_alert-single', 17, false);
@@ -194,8 +177,7 @@ class KBDodge2 extends FlxBasic
 		alert5.frames = Paths.getSparrowAtlas(KBDodge.pickImage('hazard/qt-port/Attack_alert_QUINTU', 'hazard/qt-port/attack_alert_QUINTUPLE'));
 		if (alert5.frames != null)
 		{
-			var scale5:Float = getAlertScale(5);
-			alert5.scale.set(scale5, scale5);
+			alert5.scale.set(1.5, 1.5);
 			alert5.updateHitbox();
 			alert5.antialiasing = aa;
 			alert5.animation.addByPrefix('alertQUINT', 'Attack_alert-QN', 24, false);
@@ -209,8 +191,7 @@ class KBDodge2 extends FlxBasic
 		alert6.frames = Paths.getSparrowAtlas(KBDodge.pickImage('hazard/qt-port/Attack_alert_SEXT', 'hazard/qt-port/attack_alert_SIXTUPLE'));
 		if (alert6.frames != null)
 		{
-			var scale6:Float = getAlertScale(6);
-			alert6.scale.set(scale6, scale6);
+			alert6.scale.set(1.5, 1.5);
 			alert6.updateHitbox();
 			alert6.antialiasing = aa;
 			alert6.animation.addByPrefix('alertSIX', 'Attack_alert-DS', 24, false);
@@ -590,7 +571,6 @@ class KBDodge2 extends FlxBasic
 		var flashAlpha:Float = 0.5;
 		var ox:Float = 0;
 		var oy:Float = 0;
-		var level:Int = 1;
 		var target:FlxSprite = alert;
 
 		switch (anim)
@@ -599,45 +579,26 @@ class KBDodge2 extends FlxBasic
 				ox = 152;
 				oy = 38;
 				flashAlpha = 0.6;
-				level = 4;
 			case 'alertTRIPLE':
 				ox = 150;
 				oy = 56;
 				flashAlpha = 0.5875;
-				level = 3;
 			case 'alertDOUBLE':
 				ox = 70;
 				oy = 5;
 				flashAlpha = 0.5105;
-				level = 2;
 			case 'alertQUINT':
 				target = alert5;
 				flashAlpha = 0.63543;
-				level = 5;
 			case 'alertSIX':
 				target = alert6;
 				flashAlpha = 0.688943;
-				level = 6;
 			case 'alert-CARELESS':
 				flashAlpha = 0.10785;
-				level = 1;
-			default: // 'alert'
-				level = 1;
 		}
 
 		if (customAlert != null)
 			target = alert; // la skin propia trae todos los niveles
-
-		// Igual que KBDodge: el offset va al sprite que se muestra
-		if (!freeAlert)
-		{
-			var scale:Float = getAlertScale(level);
-			target.scale.set(scale, scale);
-			target.updateHitbox();
-			// El offset va DESPUÉS de updateHitbox(): si no, updateHitbox() lo borra
-			// y cada nivel de alerta queda en una posición distinta
-			target.offset.set(ox, oy);
-		}
 
 		// Solo una alerta en pantalla: se ocultan las demás antes de mostrar la nueva
 		alert.visible = alert5.visible = alert6.visible = false;
@@ -649,6 +610,21 @@ class KBDodge2 extends FlxBasic
 			target.visible = true;
 			target.alpha = (anim == 'alert-CARELESS') ? 0.25 : 1;
 			target.animation.play(anim, true);
+			var level:Int = switch (anim)
+			{
+				case 'alertDOUBLE': 2;
+				case 'alertTRIPLE': 3;
+				case 'alertQUAD': 4;
+				case 'alertQUINT': 5;
+				case 'alertSIX': 6;
+				default: 1;
+			};
+			// Igual que KBDodge: tamaño y offset van al sprite que se muestra
+			if (freeAlert)
+				target.scale.set(freeAlertScale * KBDodge.alertSize(level), freeAlertScale * KBDodge.alertSize(level));
+			else
+				KBDodge.resizeAlert(target, level, ox, oy);
+			KBDodge.placeLevel(target, level, freeAlert);
 			if (customAlert != null)
 				alertHide.start(KBSkins.showTime(target, 0.6) / game.playbackRate, function(_) target.visible = false);
 		}
