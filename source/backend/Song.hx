@@ -161,7 +161,7 @@ class Song
 	public static function getKeyCountAtTime(song:SwagSong, time:Float, ?changes:Array<KeyCountChange>):Int
 	{
 		var count:Int = getKeyCount(song);
-		if (time == null || Math.isNaN(time)) return count;
+		if (Math.isNaN(time)) return count;
 		if (changes == null) changes = getKeyCountChanges(song);
 		for (change in changes)
 		{
