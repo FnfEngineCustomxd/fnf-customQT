@@ -1932,7 +1932,7 @@ class PlayState extends MusicBeatState
 		unspawnNotes = [];
 		unspawnHead = 0;
 		var sectionsData:Array<SwagSection> = PlayState.SONG.notes;
-		var keyCountChanges:Array<Song.KeyCountChange> = Song.getKeyCountChanges(songData);
+		var keyCountChanges:Array<KeyCountChange> = Song.getKeyCountChanges(songData);
 		var ghostNotesCaught:Int = 0;
 		// Índice de notas por columna/lado/tipo/tiempo: evita recorrer todas las notas en cada nota nueva
 		var noteIndex:Map<String, Array<Note>> = new Map<String, Array<Note>>();

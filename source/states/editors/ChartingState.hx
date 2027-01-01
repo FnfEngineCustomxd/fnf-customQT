@@ -105,7 +105,7 @@ class ChartingState extends MusicBeatState implements PsychUIEventHandler.PsychU
 	final BACKUP_EXT = 'bkp';
 
 	public static var instance:ChartingState;
-	var _keyCountChangesCache:Array<Song.KeyCountChange> = [];
+	var _keyCountChangesCache:Array<KeyCountChange> = [];
 	var _keyCountChangesCacheValid:Bool = false;
 	var _pendingKeyCountReencode:Bool = false;
 	var _applyingDynamicKeyCount:Bool = false;
@@ -130,7 +130,7 @@ class ChartingState extends MusicBeatState implements PsychUIEventHandler.PsychU
 		return Song.DEFAULT_KEY_COUNT;
 	}
 
-	function computeEditorKeyCountChanges():Array<Song.KeyCountChange>
+	function computeEditorKeyCountChanges():Array<KeyCountChange>
 	{
 		var rawEvents:Array<Dynamic> = [];
 		if(events != null)
@@ -142,7 +142,7 @@ class ChartingState extends MusicBeatState implements PsychUIEventHandler.PsychU
 		return Song.getKeyCountChangesFromList(rawEvents);
 	}
 
-	function getEditorKeyCountChanges():Array<Song.KeyCountChange>
+	function getEditorKeyCountChanges():Array<KeyCountChange>
 	{
 		if(!_keyCountChangesCacheValid)
 		{
@@ -157,7 +157,7 @@ class ChartingState extends MusicBeatState implements PsychUIEventHandler.PsychU
 		_keyCountChangesCacheValid = false;
 	}
 
-	function sameKeyCountChanges(a:Array<Song.KeyCountChange>, b:Array<Song.KeyCountChange>):Bool
+	function sameKeyCountChanges(a:Array<KeyCountChange>, b:Array<KeyCountChange>):Bool
 	{
 		if(a == null || b == null || a.length != b.length) return false;
 		for (i in 0...a.length)
@@ -220,7 +220,7 @@ class ChartingState extends MusicBeatState implements PsychUIEventHandler.PsychU
 		note.setLaneAndSide(lane, side == 0);
 	}
 
-	function applyKeyCountEncodingToAll(changes:Array<Song.KeyCountChange>):Void
+	function applyKeyCountEncodingToAll(changes:Array<KeyCountChange>):Void
 	{
 		if(PlayState.SONG == null || changes == null) return;
 		if(notes != null)
@@ -245,7 +245,7 @@ class ChartingState extends MusicBeatState implements PsychUIEventHandler.PsychU
 	function updateDynamicKeyCount():Void
 	{
 		if(PlayState.SONG == null || gridBg == null) return;
-		var newChanges:Array<Song.KeyCountChange> = computeEditorKeyCountChanges();
+		var newChanges:Array<KeyCountChange> = computeEditorKeyCountChanges();
 		var changesChanged:Bool = !_keyCountChangesCacheValid || !sameKeyCountChanges(_keyCountChangesCache, newChanges);
 		if(changesChanged)
 		{
@@ -901,7 +901,7 @@ class ChartingState extends MusicBeatState implements PsychUIEventHandler.PsychU
 		PlayState.SONG.keyCount = newCount;
 		Song.ensureMultiData(PlayState.SONG);
 		invalidateKeyCountChangesCache();
-		var changes:Array<Song.KeyCountChange> = getEditorKeyCountChanges();
+		var changes:Array<KeyCountChange> = getEditorKeyCountChanges();
 		applyKeyCountEncodingToAll(changes);
 
 		#if TOUCH_CONTROLS_ALLOWED

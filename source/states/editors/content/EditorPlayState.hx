@@ -49,7 +49,7 @@ class EditorPlayState extends MusicBeatSubstate
 	var lastScore:Array<FlxSprite> = [];
 	var keysArray:Array<String> = [];
 	var totalColumns:Int = 4;
-	var keyCountChanges:Array<Song.KeyCountChange> = [];
+	var keyCountChanges:Array<KeyCountChange> = [];
 	var nextKeyCountChange:Int = 0;
 	var _previewStartTime:Float = 0;
 	
