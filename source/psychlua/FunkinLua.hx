@@ -195,6 +195,9 @@ class FunkinLua {
 		// Other settings
 		set('downscroll', ClientPrefs.data.downScroll);
 		set('middlescroll', ClientPrefs.data.middleScroll);
+		set('opponentNotesEnabled', ClientPrefs.data.opponentStrums);
+		set('activeKeyCount', game != null ? game.getCurrentKeyCount() : Note.activeKeyCount);
+		set('noteSwagWidth', Note.swagWidth);
 		set('framerate', ClientPrefs.data.framerate);
 		set('ghostTapping', ClientPrefs.data.ghostTapping);
 		set('hideHud', ClientPrefs.data.hideHud);

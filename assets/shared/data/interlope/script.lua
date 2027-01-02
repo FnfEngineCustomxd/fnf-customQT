@@ -2,6 +2,77 @@ local introPlayed = false
 local alreadyCutscene = false
 local defaultX = {}
 local defaultY = {}
+local activeLaneCount = 0
+local skipTimerStarted = false
+local opponentNotesCache = nil
+
+local function getActiveLaneCount()
+    local count = tonumber(activeKeyCount)
+    if count == nil then
+        count = tonumber(getProperty('playerStrums.length'))
+    end
+    if count == nil then
+        count = tonumber(getProperty('opponentStrums.length'))
+    end
+    if count == nil then
+        local total = tonumber(getProperty('strumLineNotes.length'))
+        if total ~= nil then count = total / 2 end
+    end
+    count = math.floor(tonumber(count) or 4)
+    if count < 4 then count = 4 end
+    if count > 18 then count = 18 end
+    return count
+end
+
+local function getStrumCount(lanes)
+    local total = tonumber(getProperty('strumLineNotes.length'))
+    total = math.floor(tonumber(total) or 0)
+    if total < 8 then
+        total = (lanes or activeLaneCount) * 2
+    end
+    return total
+end
+
+local function isOpponentNotesEnabled()
+    if opponentNotesCache == nil then
+        local value = opponentNotesEnabled
+        if value == nil then
+            value = getPropertyFromClass('backend.ClientPrefs', 'data.opponentStrums')
+        end
+        opponentNotesCache = (value ~= false)
+    end
+    return opponentNotesCache
+end
+
+local function physicalLaneFor(logicalLane)
+    if activeLaneCount <= 4 then return logicalLane end
+    return math.floor(logicalLane * (activeLaneCount - 1) / 3 + 0.5)
+end
+
+-- Logical notes: 0..3 = opponent lanes, 4..7 = player lanes.
+local function strumIndexForNote(note)
+    note = math.floor(tonumber(note) or 0)
+    if note < 4 then
+        return physicalLaneFor(note)
+    end
+    return activeLaneCount + physicalLaneFor((note - 4) % 4)
+end
+
+local function refreshDefaults(force)
+    local lanes = getActiveLaneCount()
+    local total = getStrumCount(lanes)
+    if not force and lanes == activeLaneCount and #defaultX == total and #defaultY == total then
+        return
+    end
+    activeLaneCount = lanes
+    defaultX = {}
+    defaultY = {}
+    for i = 0, total - 1 do
+        defaultX[i + 1] = getPropertyFromGroup('strumLineNotes', i, 'x')
+        defaultY[i + 1] = getPropertyFromGroup('strumLineNotes', i, 'y')
+    end
+end
+
 function onCreate()
     if version >= '0.7' then
         setPropertyFromClass('backend.ClientPrefs','data.middleScroll',true)
@@ -28,10 +99,7 @@ function onCreate()
     end
 end
 function onCreatePost()
-    for strumNotes = 0,7 do
-        table.insert(defaultX,#defaultX + 1,getPropertyFromGroup('strumLineNotes',strumNotes,'x'))
-        table.insert(defaultY,#defaultY + 1,getPropertyFromGroup('strumLineNotes',strumNotes,'y'))
-    end
+    refreshDefaults(true)
     setProperty('camHUD.alpha',0)
     if version >= '0.7' then
         setPropertyFromClass('substates.GameOverSubstate','deathSoundName','hazard/inhuman_loss_sfx')
@@ -45,6 +113,7 @@ function onCreatePost()
 end
 
 function onSongStart()
+    refreshDefaults(false)
     if curStep < 516 then
         introPlayed = true
         if alreadyCutscene then
@@ -52,13 +121,15 @@ function onSongStart()
             runTimer('skipIntroInterlope',5)
         end
         doTweenAlpha('interlopeHUD','camHUD',1,24,'linear')
-        for strumLine = 4,7 do
+        local lanes = activeLaneCount
+        local total = #defaultX
+        for strumLine = lanes, total - 1 do
             setPropertyFromGroup('strumLineNotes',strumLine,'alpha',0.01)
             setPropertyFromGroup('strumLineNotes',strumLine,'angle',360)
             setPropertyFromGroup('strumLineNotes',strumLine,'x',getPropertyFromGroup('strumLineNotes',strumLine,'x') - 90)
             setPropertyFromGroup('strumLineNotes',strumLine,'y',getPropertyFromGroup('strumLineNotes',strumLine,'y') + 130)
         end
-        for strumLine = 0,3 do
+        for strumLine = 0, lanes - 1 do
             setPropertyFromGroup('strumLineNotes',strumLine,'alpha',0)
         end
     else
@@ -87,23 +158,25 @@ function onDestroy()
     end
 end
 function onStepHit()
-    if curStep > 496 then
+    if curStep > 496 and not skipTimerStarted then
+        skipTimerStarted = true
         if version <= '0.6.3' then
             setPropertyFromClass('PlayState','seenCutscene',true)
         else
             setPropertyFromClass('states.PlayState','seenCutscene',true)
         end
-
-        
         runTimer('skipIntroInterlope',5)
     end
 end
 function onUpdate()
     if (version <= '0.6.3' and getPropertyFromClass('PlayState','seenCutscene') or version >= '0.7') and curStep < 496 and keyboardJustPressed('SPACE') then
+        refreshDefaults(false)
+        local lanes = activeLaneCount
+        local total = #defaultX
         cancelTween('interlopeHUD')
         setProperty('camGame.alpha',1)
         setProperty('camHUD.alpha',1)
-        for strumNotes = 0,7 do
+        for strumNotes = 0, total - 1 do
             cancelTween(strumNotes..'NoteX')
             cancelTween(strumNotes..'NoteY')
             cancelTween(strumNotes..'NoteAngle')
@@ -111,10 +184,12 @@ function onUpdate()
             setPropertyFromGroup('strumLineNotes',strumNotes,'x',defaultX[strumNotes + 1])
             setPropertyFromGroup('strumLineNotes',strumNotes,'y',defaultY[strumNotes + 1])
             setPropertyFromGroup('strumLineNotes',strumNotes,'angle',0)
-            if strumNotes > 3 then
+            if strumNotes >= lanes then
                 setPropertyFromGroup('strumLineNotes',strumNotes,'alpha',1)
-            else
+            elseif isOpponentNotesEnabled() then
                 setPropertyFromGroup('strumLineNotes',strumNotes,'alpha',0.325)
+            else
+                setPropertyFromGroup('strumLineNotes',strumNotes,'alpha',0)
             end
         end
         if alreadyCutscene then
@@ -132,25 +207,35 @@ function onUpdate()
     end
 end
 function onEvent(name,v1,v2)
+    if name == 'Change Key Count' then
+        refreshDefaults(true)
+        return
+    end
     if name == '??????' and introPlayed and v2 ~= '' then
+        refreshDefaults(false)
         if v2 ~= '5' then
             if getSongPosition() < 48350 then
                 local group = tonumber(v2)
                 if group == nil then
-                    group = 0
+                    group = 1
                 end
-                group = group + 3
-                noteTweenAlpha(group..'NoteAlpha',group,1,6,'quadOut')
-                noteTweenAngle(group..'NoteAngle',group,0,6,'quadOut')
-                noteTweenX(group..'NoteX',group,getPropertyFromGroup('strumLineNotes',group,'x') + 90,6,'quadOut')
-                if not downScroll then
-                    noteTweenY(group..'NoteY',group,getPropertyFromGroup('strumLineNotes',group,'y') - 130,6,'quadOut')
-                else
-                    noteTweenY(group..'NoteY',group,getPropertyFromGroup('strumLineNotes',group,'y') + 130,6,'quadOut')
+                -- v2 = 1..4 corresponde a los 4 carriles logicos del jugador (notas 4..7).
+                local logicalLane = math.max(0, math.min(3, math.floor(group) - 1))
+                local strum = strumIndexForNote(4 + logicalLane)
+                local total = getStrumCount()
+                if strum >= 0 and strum < total then
+                    noteTweenAlpha(strum..'NoteAlpha',strum,1,6,'quadOut')
+                    noteTweenAngle(strum..'NoteAngle',strum,0,6,'quadOut')
+                    noteTweenX(strum..'NoteX',strum,getPropertyFromGroup('strumLineNotes',strum,'x') + 90,6,'quadOut')
+                    if not downscroll then
+                        noteTweenY(strum..'NoteY',strum,getPropertyFromGroup('strumLineNotes',strum,'y') - 130,6,'quadOut')
+                    else
+                        noteTweenY(strum..'NoteY',strum,getPropertyFromGroup('strumLineNotes',strum,'y') + 130,6,'quadOut')
+                    end
                 end
             end
-        else
-            for strumNotes = 0,3 do
+        elseif isOpponentNotesEnabled() then
+            for strumNotes = 0, activeLaneCount - 1 do
                 noteTweenAlpha('noteAlpha'..strumNotes,strumNotes,0.3,0.55,'linear')
             end
         end

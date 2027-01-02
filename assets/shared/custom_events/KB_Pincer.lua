@@ -11,7 +11,10 @@ local activeLaneCount = 4
 local opponentNotesCache = nil
 
 local function getActiveLaneCount()
-    local count = tonumber(getProperty('playerStrums.length'))
+    local count = tonumber(activeKeyCount)
+    if count == nil then
+        count = tonumber(getProperty('playerStrums.length'))
+    end
     if count == nil then
         count = tonumber(getProperty('opponentStrums.length'))
     end
@@ -67,9 +70,12 @@ local function strumIndexForNote(note)
     return activeLaneCount + physicalLaneFor((note - 4) % 4)
 end
 
-local function opponentNotesEnabled()
+local function isOpponentNotesEnabled()
     if opponentNotesCache == nil then
-        local value = getPropertyFromClass('backend.ClientPrefs', 'data.opponentStrums')
+        local value = opponentNotesEnabled
+        if value == nil then
+            value = getPropertyFromClass('backend.ClientPrefs', 'data.opponentStrums')
+        end
         opponentNotesCache = (value ~= false)
     end
     return opponentNotesCache
@@ -80,7 +86,7 @@ end
 -- invisible opponent arrow.
 local function pincerStrumIndex(logicalNote)
     logicalNote = math.floor(tonumber(logicalNote) or 0)
-    if not opponentNotesEnabled() and logicalNote < 4 then
+    if not isOpponentNotesEnabled() and logicalNote < 4 then
         return activeLaneCount + physicalLaneFor(logicalNote)
     end
     return strumIndexForNote(logicalNote)
@@ -102,6 +108,20 @@ local function defaultNoteY(note)
         value = getPropertyFromGroup('strumLineNotes', index, 'y')
     end
     return value
+end
+
+local BASE_LANE_WIDTH = 160 * 0.7
+-- Escala los desplazamientos de 4K al tamano real de los carriles multi-key.
+local function laneScale()
+    local width = tonumber(noteSwagWidth)
+    if (width == nil or width <= 0) and #defaultX >= 2 then
+        width = math.abs(defaultX[2] - defaultX[1])
+    end
+    if width == nil or width <= 0 then return 1 end
+    local scale = width / BASE_LANE_WIDTH
+    if scale > 1 then scale = 1 end
+    if scale < 0.2 then scale = 0.2 end
+    return scale
 end
 
 local function tweenNoteX(tag, note, value, duration, ease)
@@ -169,14 +189,35 @@ function onSongStart()
     songStarted = true
 end
 
+local lastPincerAlpha = {}
+
+local function setPincerAlpha(pincer, value)
+    if lastPincerAlpha[pincer] ~= value then
+        lastPincerAlpha[pincer] = value
+        setProperty('KBPincer'..pincer..'.alpha',value)
+    end
+end
+
 function onUpdate(elapsed)
     if not songStarted then return end
     refreshDefaults(false)
+    local occupied = nil
+    if not isOpponentNotesEnabled() then occupied = {} end
     for pincers = 1,8 do
         local note = pincerStrumIndex(pincerNotes[pincers])
         setProperty('KBPincer'..pincers..'.x',getPropertyFromGroup('strumLineNotes',note,'x'))
         if enablePincerFix[pincers] == true then
             setProperty('KBPincer'..pincers..'.y',getPropertyFromGroup('strumLineNotes',note,'y'))
+        end
+        if occupied ~= nil then
+            -- Con notas del oponente ocultas, las pinzas 5..8 se reubican sobre
+            -- las del jugador; oculta duplicados para no superponer dos sprites.
+            if occupied[note] then
+                setPincerAlpha(pincers,0)
+            else
+                occupied[note] = true
+                setPincerAlpha(pincers,1)
+            end
         end
     end
     if enableModChart then
@@ -353,11 +394,15 @@ function onEvent(name,v1,v2)
         if style == nil then
             style = 0
         end
+        local sc = laneScale()
+        local function s(value)
+            return value * sc
+        end
         if style == 0 then
             pincer(3,false)
         elseif style == 1 then
             pincerGrab(3)
-            local y = 70
+            local y = s(70)
             if downscroll then
                 y = y *-1
             end
@@ -370,13 +415,13 @@ function onEvent(name,v1,v2)
         elseif style == 4 then
             pincerGrab(1)
             pincerGrab(3)
-            local y = 62
+            local y = s(62)
             tweenNoteX('modKBTweenX6',6,defaultNoteX(6),0.25,'quadOut')
             tweenNoteY('modKBTweenY6',6,defaultNoteY(6),0.25,'quadOut')
             if downscroll then
                 y = y *-1
             end
-            tweenNoteX('modKBTweenX4',4,defaultNoteX(4) - 25,0.25,'quadOut')
+            tweenNoteX('modKBTweenX4',4,defaultNoteX(4) - s(25),0.25,'quadOut')
             tweenNoteY('modKBTweenY4',4,defaultNoteY(4) + y,0.25,'quadOut')
 
         elseif style == 5 then
@@ -396,10 +441,10 @@ function onEvent(name,v1,v2)
             if downscroll then
                 downvalue = -1
             end
-            tweenNoteX('modKBTweenX5',5,defaultNoteX(5) + 11,0.25,'quadOut')
-            tweenNoteY('modKBTweenY5',5,defaultNoteY(5) + (70 * downvalue),0.25,'quadOut')
-            tweenNoteX('modKBTweenX7',7,defaultNoteX(7) + 50,0.25,'quadOut')
-            tweenNoteY('modKBTweenY7',7,defaultNoteY(7) + (40 * downvalue),0.25,'quadOut')
+            tweenNoteX('modKBTweenX5',5,defaultNoteX(5) + s(11),0.25,'quadOut')
+            tweenNoteY('modKBTweenY5',5,defaultNoteY(5) + (s(70) * downvalue),0.25,'quadOut')
+            tweenNoteX('modKBTweenX7',7,defaultNoteX(7) + s(50),0.25,'quadOut')
+            tweenNoteY('modKBTweenY7',7,defaultNoteY(7) + (s(40) * downvalue),0.25,'quadOut')
         elseif style == 8 then
             pincer(1,true)
             pincer(2,true)
@@ -424,18 +469,18 @@ function onEvent(name,v1,v2)
                 angle7 = -40
             end
 
-            tweenNoteX('modKBTweenX4',4,defaultNoteX(4) - 16,0.25,'quadOut')
-            tweenNoteY('modKBTweenY4',4,defaultNoteY(4) + (32 * downvalue),0.25,'quadOut')
+            tweenNoteX('modKBTweenX4',4,defaultNoteX(4) - s(16),0.25,'quadOut')
+            tweenNoteY('modKBTweenY4',4,defaultNoteY(4) + (s(32) * downvalue),0.25,'quadOut')
             tweenNoteAngle('modKBTweenAngle4',4,angle4,0.25,'linear')
 
             tweenNoteX('modKBTweenX5',5,defaultNoteX(5),0.25,'quadOut')
-            tweenNoteY('modKBTweenY5',5,defaultNoteY(5) - (11 * downvalue),0.25,'quadOut')
+            tweenNoteY('modKBTweenY5',5,defaultNoteY(5) - (s(11) * downvalue),0.25,'quadOut')
 
             tweenNoteX('modKBTweenX6',6,defaultNoteX(6),0.25,'quadOut')
-            tweenNoteY('modKBTweenY6',6,defaultNoteY(6) - (11 * downvalue),0.25,'quadOut')
+            tweenNoteY('modKBTweenY6',6,defaultNoteY(6) - (s(11) * downvalue),0.25,'quadOut')
 
-            tweenNoteX('modKBTweenX7',7,defaultNoteX(7) + 16,0.25,'quadOut')
-            tweenNoteY('modKBTweenY7',7,defaultNoteY(7) + (32 * downvalue),0.25,'quadOut')
+            tweenNoteX('modKBTweenX7',7,defaultNoteX(7) + s(16),0.25,'quadOut')
+            tweenNoteY('modKBTweenY7',7,defaultNoteY(7) + (s(32) * downvalue),0.25,'quadOut')
             tweenNoteAngle('modKBTweenAngle7',7,angle7,0.25,'linear')
         elseif style == 11 then
             for pincers = 1,4 do
@@ -448,8 +493,8 @@ function onEvent(name,v1,v2)
             pincerGrab(1)
             pincerGrab(4)
 
-            tweenNoteY('modKBTweenX4',4,defaultNoteY(4) + 75,0.9,'quadInOut')
-            tweenNoteY('modKBTweenX7',7,defaultNoteY(7)- 75,0.9,'quadInOut')
+            tweenNoteY('modKBTweenX4',4,defaultNoteY(4) + s(75),0.9,'quadInOut')
+            tweenNoteY('modKBTweenX7',7,defaultNoteY(7)- s(75),0.9,'quadInOut')
         elseif style == 14 then
             tweenNoteX('modKBTweenX4',4,defaultNoteX(7),0.9,'quadInOut')
             tweenNoteX('modKBTweenX7',7,defaultNoteX(4),0.9,'quadInOut')
@@ -472,8 +517,8 @@ function onEvent(name,v1,v2)
             tweenNoteX('modKBTweenX5',5,defaultNoteX(5),0.75,'quadInOut')
             tweenNoteX('modKBTweenX6',6,defaultNoteX(6),0.75,'quadInOut')
 
-            tweenNoteY('modKBTweenX5',5,defaultNoteY(5) + 75,0.75,'quadInOut')
-            tweenNoteY('modKBTweenX6',6,defaultNoteY(6)- 75,0.75,'quadInOut')
+            tweenNoteY('modKBTweenX5',5,defaultNoteY(5) + s(75),0.75,'quadInOut')
+            tweenNoteY('modKBTweenX6',6,defaultNoteY(6)- s(75),0.75,'quadInOut')
 
         elseif style == 18 then
             tweenNoteX('modKBTweenX5',5,defaultNoteX(6),0.9,'quadInOut')
@@ -561,16 +606,16 @@ function onEvent(name,v1,v2)
                 pincerGrab(3)
                 pincerGrab(4)
 
-                tweenNoteX('modKBTweenX4',4,defaultNoteX(4) - 320,0.75,'quadInOut')
+                tweenNoteX('modKBTweenX4',4,defaultNoteX(4) - s(320),0.75,'quadInOut')
                 tweenNoteY('modKBTweenY4',4,defaultNoteY(4),0.75,'quadInOut')
 
-                tweenNoteX('modKBTweenX5',5,defaultNoteX(5) - 320,0.75,'quadInOut')
+                tweenNoteX('modKBTweenX5',5,defaultNoteX(5) - s(320),0.75,'quadInOut')
                 tweenNoteY('modKBTweenY5',5,defaultNoteY(5),0.75,'quadInOut')
 
-                tweenNoteX('modKBTweenX6',6,defaultNoteX(6) - 320,0.75,'quadInOut')
+                tweenNoteX('modKBTweenX6',6,defaultNoteX(6) - s(320),0.75,'quadInOut')
                 tweenNoteY('modKBTweenY6',6,defaultNoteY(6),0.75,'quadInOut')
 
-                tweenNoteX('modKBTweenX7',7,defaultNoteX(7) - 320,0.75,'quadInOut')
+                tweenNoteX('modKBTweenX7',7,defaultNoteX(7) - s(320),0.75,'quadInOut')
                 tweenNoteY('modKBTweenY7',7,defaultNoteY(7),0.75,'quadInOut')
             end
 
@@ -579,29 +624,29 @@ function onEvent(name,v1,v2)
             pincerGrab(7)
             pincerGrab(8)
 
-            local opponentY = 75
+            local opponentY = s(75)
 
             if downscroll then
-                opponentY = -75
+                opponentY = -s(75)
             end
 
-            tweenNoteX('modKBTweenX0',0,defaultNoteX(0) - 700,0.75,'quadOut')
+            tweenNoteX('modKBTweenX0',0,defaultNoteX(0) - s(700),0.75,'quadOut')
             tweenNoteY('modKBTweenY0',0,defaultNoteY(0) + opponentY,0.75,'quadOut')
 
-            tweenNoteX('modKBTweenX1',1,defaultNoteX(1) - 700,0.75,'quadOut')
+            tweenNoteX('modKBTweenX1',1,defaultNoteX(1) - s(700),0.75,'quadOut')
             tweenNoteY('modKBTweenY1',1,defaultNoteY(1) + opponentY,0.75,'quadOut')
 
             if not middlescroll then
-                tweenNoteX('modKBTweenX2',2,defaultNoteX(2) - 700,0.75,'quadOut')
+                tweenNoteX('modKBTweenX2',2,defaultNoteX(2) - s(700),0.75,'quadOut')
                 tweenNoteY('modKBTweenY2',2,defaultNoteY(2) + opponentY,0.75,'quadOut')
 
-                tweenNoteX('modKBTweenX3',3,defaultNoteX(3) - 700,0.75,'quadOut')
+                tweenNoteX('modKBTweenX3',3,defaultNoteX(3) - s(700),0.75,'quadOut')
                 tweenNoteY('modKBTweenY3',3,defaultNoteY(3) + opponentY,0.75,'quadOut')
             else
-                tweenNoteX('modKBTweenX2',2,defaultNoteX(2) + 700,0.75,'quadOut')
+                tweenNoteX('modKBTweenX2',2,defaultNoteX(2) + s(700),0.75,'quadOut')
                 tweenNoteY('modKBTweenY2',2,defaultNoteY(2) + opponentY,0.75,'quadOut')
 
-                tweenNoteX('modKBTweenX3',3,defaultNoteX(3) + 700,0.75,'quadOut')
+                tweenNoteX('modKBTweenX3',3,defaultNoteX(3) + s(700),0.75,'quadOut')
                 tweenNoteY('modKBTweenY3',3,defaultNoteY(3) + opponentY,0.75,'quadOut')
             end
         elseif style == 30 then
@@ -619,10 +664,10 @@ function onEvent(name,v1,v2)
                 pincerGrab(4)
             end
 
-            local y = 70
+            local y = s(70)
 
             if downscroll then
-                y = -70
+                y = -s(70)
             end
 
             tweenNoteY('modKBTweenY6',6,defaultNoteY(6) + y,0.2,'quadOut')
@@ -631,10 +676,10 @@ function onEvent(name,v1,v2)
             tweenNoteY('modKBTweenY6',6,defaultNoteY(6),0.2,'quadOut')
             tweenNoteY('modKBTweenY4',4,defaultNoteY(4),0.2,'quadOut')
 
-            local y = 70
+            local y = s(70)
 
             if downscroll then
-                y = -70
+                y = -s(70)
             end
 
             tweenNoteY('modKBTweenY5',5,defaultNoteY(5) + y,0.2,'quadOut')
@@ -643,10 +688,10 @@ function onEvent(name,v1,v2)
             tweenNoteY('modKBTweenY5',5,defaultNoteY(5),0.2,'quadOut')
             tweenNoteY('modKBTweenY7',7,defaultNoteY(7),0.2,'quadOut')
 
-            local y = 70
+            local y = s(70)
 
             if downscroll then
-                y = -70
+                y = -s(70)
             end
 
             tweenNoteY('modKBTweenY6',6,defaultNoteY(6) + y,0.2,'quadOut')

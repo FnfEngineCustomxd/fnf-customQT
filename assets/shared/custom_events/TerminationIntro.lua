@@ -10,7 +10,10 @@ local activeLaneCount = 4
 local opponentNotesCache = nil
 
 local function getActiveLaneCount()
-    local count = tonumber(getProperty('playerStrums.length'))
+    local count = tonumber(activeKeyCount)
+    if count == nil then
+        count = tonumber(getProperty('playerStrums.length'))
+    end
     if count == nil then
         count = tonumber(getProperty('opponentStrums.length'))
     end
@@ -33,9 +36,12 @@ local function getStrumCount(lanes)
     return total
 end
 
-local function opponentNotesEnabled()
+local function isOpponentNotesEnabled()
     if opponentNotesCache == nil then
-        local value = getPropertyFromClass('backend.ClientPrefs', 'data.opponentStrums')
+        local value = opponentNotesEnabled
+        if value == nil then
+            value = getPropertyFromClass('backend.ClientPrefs', 'data.opponentStrums')
+        end
         opponentNotesCache = (value ~= false)
     end
     return opponentNotesCache
@@ -92,7 +98,7 @@ function onSongStart()
     local total = getStrumCount()
     for i = 0, total - 1 do
         if not handled[i] then
-            if i < activeLaneCount and not opponentNotesEnabled() then
+            if i < activeLaneCount and not isOpponentNotesEnabled() then
                 setPropertyFromGroup('strumLineNotes', i, 'alpha', 0)
             else
                 setPropertyFromGroup('strumLineNotes', i, 'alpha', 1)
@@ -169,6 +175,10 @@ function onUpdate(elapsed)
 end
 
 function onEvent(name, v1, v2)
+    if name == 'Change Key Count' then
+        activeLaneCount = getActiveLaneCount()
+        return
+    end
     if name == 'TerminationIntro' then
         cameraShake('game', 0.002, 1)
         cameraShake('hud', 0.002, 1)
@@ -179,7 +189,7 @@ function onEvent(name, v1, v2)
         local isPlayer = character == 'player'
         local alpha = 1
 
-        if not isPlayer and not opponentNotesEnabled() then
+        if not isPlayer and not isOpponentNotesEnabled() then
             return
         end
 

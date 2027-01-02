@@ -7,7 +7,10 @@ local activeLaneCount = 4
 local opponentNotesCache = nil
 
 local function getActiveLaneCount()
-    local count = tonumber(getProperty('playerStrums.length'))
+    local count = tonumber(activeKeyCount)
+    if count == nil then
+        count = tonumber(getProperty('playerStrums.length'))
+    end
     if count == nil then
         count = tonumber(getProperty('opponentStrums.length'))
     end
@@ -30,9 +33,12 @@ local function getStrumCount(lanes)
     return total
 end
 
-local function opponentNotesEnabled()
+local function isOpponentNotesEnabled()
     if opponentNotesCache == nil then
-        local value = getPropertyFromClass('backend.ClientPrefs', 'data.opponentStrums')
+        local value = opponentNotesEnabled
+        if value == nil then
+            value = getPropertyFromClass('backend.ClientPrefs', 'data.opponentStrums')
+        end
         opponentNotesCache = (value ~= false)
     end
     return opponentNotesCache
@@ -95,6 +101,10 @@ function onUpdate(elapsed)
 end
 
 function onEvent(name, v1, v2)
+    if name == 'Change Key Count' then
+        activeLaneCount = getActiveLaneCount()
+        return
+    end
     if name == 'TerminationOutro' then
         local logicalNote = tonumber(v1) or 0
         local speed = tonumber(v2) or 1.45
@@ -103,7 +113,7 @@ function onEvent(name, v1, v2)
         if logicalNote > 7 then logicalNote = 7 end
 
         -- Con las notas del oponente desactivadas no se colocan sus pinzas.
-        if logicalNote < 4 and not opponentNotesEnabled() then return end
+        if logicalNote < 4 and not isOpponentNotesEnabled() then return end
 
         activeLaneCount = getActiveLaneCount()
         local note = strumIndexForNote(logicalNote)

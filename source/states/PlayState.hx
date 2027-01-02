@@ -1432,17 +1432,7 @@ class PlayState extends MusicBeatState
 			canPause = true;
 			generateStaticArrows(0);
 			generateStaticArrows(1);
-			for (i in 0...playerStrums.length)
-			{
-				setOnScripts('defaultPlayerStrumX' + i, playerStrums.members[i].x);
-				setOnScripts('defaultPlayerStrumY' + i, playerStrums.members[i].y);
-			}
-			for (i in 0...opponentStrums.length)
-			{
-				setOnScripts('defaultOpponentStrumX' + i, opponentStrums.members[i].x);
-				setOnScripts('defaultOpponentStrumY' + i, opponentStrums.members[i].y);
-				// if(ClientPrefs.data.middleScroll) opponentStrums.members[i].visible = false;
-			}
+			refreshDefaultStrumVars();
 
 			startedCountdown = true;
 			Conductor.songPosition = -Conductor.crochet * 5 + Conductor.offset;
@@ -1825,6 +1815,10 @@ class PlayState extends MusicBeatState
 	private var noteTypes:Array<String> = [];
 	private var eventsPushed:Array<String> = [];
 	private var totalColumns:Int = 4;
+	public function getCurrentKeyCount():Int
+	{
+		return totalColumns;
+	}
 	private var _skipStrumTween:Bool = false;
 	private var _initialKeyStartTime:Float = 0;
 
@@ -2287,12 +2281,19 @@ private function remapNotesForKeyCount(keyCount:Int, boundaryTime:Float):Void
 
 private function refreshDefaultStrumVars():Void
 {
+	setOnScripts('activeKeyCount', totalColumns);
+	setOnScripts('noteSwagWidth', Note.swagWidth);
 	if (playerStrums != null)
 	{
 		for (i in 0...playerStrums.length)
 		{
 			setOnScripts('defaultPlayerStrumX' + i, playerStrums.members[i].x);
 			setOnScripts('defaultPlayerStrumY' + i, playerStrums.members[i].y);
+		}
+		for (i in playerStrums.length...Song.MAX_KEY_COUNT)
+		{
+			setOnScripts('defaultPlayerStrumX' + i, 0);
+			setOnScripts('defaultPlayerStrumY' + i, 0);
 		}
 	}
 	if (opponentStrums != null)
@@ -2302,6 +2303,22 @@ private function refreshDefaultStrumVars():Void
 			setOnScripts('defaultOpponentStrumX' + i, opponentStrums.members[i].x);
 			setOnScripts('defaultOpponentStrumY' + i, opponentStrums.members[i].y);
 		}
+		for (i in opponentStrums.length...Song.MAX_KEY_COUNT)
+		{
+			setOnScripts('defaultOpponentStrumX' + i, 0);
+			setOnScripts('defaultOpponentStrumY' + i, 0);
+		}
+	}
+}
+
+/** Keeps opponent arrows/notes hidden even if a modchart or effect tries to fade them in. */
+private function hideOpponentStrumsIfDisabled():Void
+{
+	if (ClientPrefs.data.opponentStrums || opponentStrums == null) return;
+	for (i in 0...opponentStrums.length)
+	{
+		var s:StrumNote = opponentStrums.members[i];
+		if (s != null && s.alpha != 0) s.alpha = 0;
 	}
 }
 
@@ -2582,6 +2599,7 @@ override public function update(elapsed:Float)
 	var runScripts:Bool = !ClientPrefs.data.optScriptSkip || hasScripts();
 	if (runScripts)
 		callOnScripts('onUpdate', [elapsed]);
+	hideOpponentStrumsIfDisabled();
 
 	super.update(elapsed);
 
@@ -2782,6 +2800,8 @@ override public function update(elapsed:Float)
 						var strum:StrumNote = strumGroup.members[laneIndex];
 						if (strum == null) continue;
 						daNote.followStrumNote(strum, fakeCrochet, songSpeed / playbackRate);
+						if (!daNote.mustPress && !ClientPrefs.data.opponentStrums)
+							daNote.alpha = 0;
 
 						if (daNote.mustPress)
 						{
@@ -2847,6 +2867,7 @@ override public function update(elapsed:Float)
 		setOnScripts('botPlay', cpuControlled);
 		callOnScripts('onUpdatePost', [elapsed]);
 	}
+	hideOpponentStrumsIfDisabled();
 
 	#if debug
 	if (FlxG.keys.justPressed.F1)
