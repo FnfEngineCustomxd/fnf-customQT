@@ -6,6 +6,54 @@ local active = {}         -- pinzas que están cargando una nota
 local handled = {}        -- notas que ya fueron tomadas por el efecto (o lo están siendo)
 local pending = {}        -- pinzas recién creadas: tiempo restante (seg) antes de hacerse visibles
 local REVEAL_DELAY = 0.08 -- cuánto tarda en mostrarse tras empezar a bajar (disimula el salto)
+local activeLaneCount = 4
+local opponentNotesCache = nil
+
+local function getActiveLaneCount()
+    local count = tonumber(getProperty('playerStrums.length'))
+    if count == nil then
+        count = tonumber(getProperty('opponentStrums.length'))
+    end
+    if count == nil then
+        local total = tonumber(getProperty('strumLineNotes.length'))
+        if total ~= nil then count = total / 2 end
+    end
+    count = math.floor(tonumber(count) or 4)
+    if count < 4 then count = 4 end
+    if count > 18 then count = 18 end
+    return count
+end
+
+local function getStrumCount(lanes)
+    local total = tonumber(getProperty('strumLineNotes.length'))
+    total = math.floor(tonumber(total) or 0)
+    if total < 8 then
+        total = (lanes or activeLaneCount) * 2
+    end
+    return total
+end
+
+local function opponentNotesEnabled()
+    if opponentNotesCache == nil then
+        local value = getPropertyFromClass('backend.ClientPrefs', 'data.opponentStrums')
+        opponentNotesCache = (value ~= false)
+    end
+    return opponentNotesCache
+end
+
+local function physicalLaneFor(logicalLane)
+    if activeLaneCount <= 4 then return logicalLane end
+    return math.floor(logicalLane * (activeLaneCount - 1) / 3 + 0.5)
+end
+
+-- Logical notes: 0..3 = opponent lanes, 4..7 = player lanes.
+local function strumIndexForNote(note)
+    note = math.floor(tonumber(note) or 0)
+    if note < 4 then
+        return physicalLaneFor(note)
+    end
+    return activeLaneCount + physicalLaneFor((note - 4) % 4)
+end
 
 function onCreate()
     precacheImage(PINCER_CLOSE)
@@ -13,9 +61,11 @@ function onCreate()
 end
 
 function onCreatePost()
+    activeLaneCount = getActiveLaneCount()
     -- Las flechas se ocultan apenas existen, antes del 3-2-1,
     -- para que no se vean ya puestas antes de que la pinza las baje.
-    for i = 0, 7 do
+    local total = getStrumCount()
+    for i = 0, total - 1 do
         setPropertyFromGroup('strumLineNotes', i, 'alpha', 0)
     end
 end
@@ -24,7 +74,8 @@ function onCountdownTick(counter)
     -- Refuerzo: en cada tick del 3-2-1 nos aseguramos de que las
     -- flechas aún no "agarradas" por la pinza sigan invisibles,
     -- por si algo más las vuelve a mostrar durante la cuenta regresiva.
-    for i = 0, 7 do
+    local total = getStrumCount()
+    for i = 0, total - 1 do
         if not handled[i] then
             setPropertyFromGroup('strumLineNotes', i, 'alpha', 0)
         end
@@ -33,13 +84,19 @@ end
 
 function onSongStart()
     songStarted = true
+    activeLaneCount = getActiveLaneCount()
 
     -- Respaldo: cualquier flecha que NO haya sido tomada por el
     -- efecto (por si no se usa en todas las columnas) vuelve a su
     -- alpha normal para no quedarse invisible por error de chart.
-    for i = 0, 7 do
+    local total = getStrumCount()
+    for i = 0, total - 1 do
         if not handled[i] then
-            setPropertyFromGroup('strumLineNotes', i, 'alpha', 1)
+            if i < activeLaneCount and not opponentNotesEnabled() then
+                setPropertyFromGroup('strumLineNotes', i, 'alpha', 0)
+            else
+                setPropertyFromGroup('strumLineNotes', i, 'alpha', 1)
+            end
         end
     end
 end
@@ -102,7 +159,8 @@ function onUpdate(elapsed)
     -- volvemos a ocultar en el mismo frame. Solo corre antes de que
     -- arranque la canción, para no interferir con el gameplay normal.
     if not songStarted then
-        for i = 0, 7 do
+        local total = getStrumCount()
+        for i = 0, total - 1 do
             if not handled[i] and getPropertyFromGroup('strumLineNotes', i, 'alpha') ~= 0 then
                 setPropertyFromGroup('strumLineNotes', i, 'alpha', 0)
             end
@@ -114,16 +172,25 @@ function onEvent(name, v1, v2)
     if name == 'TerminationIntro' then
         cameraShake('game', 0.002, 1)
         cameraShake('hud', 0.002, 1)
+        activeLaneCount = getActiveLaneCount()
 
-        local note = tonumber(v1) or 0
+        local lane = tonumber(v1) or 0
         local character = tostring(v2):lower()
+        local isPlayer = character == 'player'
         local alpha = 1
 
-        if character == 'player' then
-            note = note + 4
-        elseif middlescroll then
+        if not isPlayer and not opponentNotesEnabled() then
+            return
+        end
+
+        if not isPlayer and middlescroll then
             alpha = 0.35
         end
+
+        local logicalNote = lane + (isPlayer and 4 or 0)
+        local note = strumIndexForNote(logicalNote)
+        local total = getStrumCount()
+        if note < 0 or note >= total then return end
 
         local dv = downscroll and -1 or 1
         local targetY = getPropertyFromGroup('strumLineNotes', note, 'y') - (25 * dv)

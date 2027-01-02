@@ -8,6 +8,7 @@ local enablePincerFix = {false,false,false,false,false,false,false,false}
 -- In multi-key charts these are mapped to the current active lane count.
 local pincerNotes = {4,5,6,7,0,1,2,3}
 local activeLaneCount = 4
+local opponentNotesCache = nil
 
 local function getActiveLaneCount()
     local count = tonumber(getProperty('playerStrums.length'))
@@ -64,6 +65,25 @@ local function strumIndexForNote(note)
         return physicalLaneFor(note)
     end
     return activeLaneCount + physicalLaneFor((note - 4) % 4)
+end
+
+local function opponentNotesEnabled()
+    if opponentNotesCache == nil then
+        local value = getPropertyFromClass('backend.ClientPrefs', 'data.opponentStrums')
+        opponentNotesCache = (value ~= false)
+    end
+    return opponentNotesCache
+end
+
+-- Physical target for a pincer. With opponent notes disabled, opponent-side
+-- pincers are moved to the equivalent player lane so no pinza is left over an
+-- invisible opponent arrow.
+local function pincerStrumIndex(logicalNote)
+    logicalNote = math.floor(tonumber(logicalNote) or 0)
+    if not opponentNotesEnabled() and logicalNote < 4 then
+        return activeLaneCount + physicalLaneFor(logicalNote)
+    end
+    return strumIndexForNote(logicalNote)
 end
 
 local function defaultNoteX(note)
@@ -153,7 +173,7 @@ function onUpdate(elapsed)
     if not songStarted then return end
     refreshDefaults(false)
     for pincers = 1,8 do
-        local note = strumIndexForNote(pincerNotes[pincers])
+        local note = pincerStrumIndex(pincerNotes[pincers])
         setProperty('KBPincer'..pincers..'.x',getPropertyFromGroup('strumLineNotes',note,'x'))
         if enablePincerFix[pincers] == true then
             setProperty('KBPincer'..pincers..'.y',getPropertyFromGroup('strumLineNotes',note,'y'))
@@ -283,7 +303,7 @@ function pincer(id,goAway)
     end
 
     local pincer = id
-    local note = strumIndexForNote(pincerNotes[pincer])
+    local note = pincerStrumIndex(pincerNotes[pincer])
     local name = 'KBPincer'..pincer
 
     cancelTween('KBPincerYBye'..pincer)

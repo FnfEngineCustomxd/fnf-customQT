@@ -3,6 +3,54 @@ local PINCER_OPEN = 'hazard/qt-port/pincer-open'
 local DISTANCE = 500
 local ENTER_TIME = 0.3
 local pincers = {}   -- [note] = {attached = bool, startY = number, speed = number}
+local activeLaneCount = 4
+local opponentNotesCache = nil
+
+local function getActiveLaneCount()
+    local count = tonumber(getProperty('playerStrums.length'))
+    if count == nil then
+        count = tonumber(getProperty('opponentStrums.length'))
+    end
+    if count == nil then
+        local total = tonumber(getProperty('strumLineNotes.length'))
+        if total ~= nil then count = total / 2 end
+    end
+    count = math.floor(tonumber(count) or 4)
+    if count < 4 then count = 4 end
+    if count > 18 then count = 18 end
+    return count
+end
+
+local function getStrumCount(lanes)
+    local total = tonumber(getProperty('strumLineNotes.length'))
+    total = math.floor(tonumber(total) or 0)
+    if total < 8 then
+        total = (lanes or activeLaneCount) * 2
+    end
+    return total
+end
+
+local function opponentNotesEnabled()
+    if opponentNotesCache == nil then
+        local value = getPropertyFromClass('backend.ClientPrefs', 'data.opponentStrums')
+        opponentNotesCache = (value ~= false)
+    end
+    return opponentNotesCache
+end
+
+local function physicalLaneFor(logicalLane)
+    if activeLaneCount <= 4 then return logicalLane end
+    return math.floor(logicalLane * (activeLaneCount - 1) / 3 + 0.5)
+end
+
+-- Logical notes: 0..3 = opponent lanes, 4..7 = player lanes.
+local function strumIndexForNote(note)
+    note = math.floor(tonumber(note) or 0)
+    if note < 4 then
+        return physicalLaneFor(note)
+    end
+    return activeLaneCount + physicalLaneFor((note - 4) % 4)
+end
 
 function onCreate()
     precacheImage(PINCER_CLOSE)
@@ -48,11 +96,19 @@ end
 
 function onEvent(name, v1, v2)
     if name == 'TerminationOutro' then
-        local note = tonumber(v1) or 0
+        local logicalNote = tonumber(v1) or 0
         local speed = tonumber(v2) or 1.45
 
-        if note < 0 then note = 0 end
-        if note > 7 then note = 7 end
+        if logicalNote < 0 then logicalNote = 0 end
+        if logicalNote > 7 then logicalNote = 7 end
+
+        -- Con las notas del oponente desactivadas no se colocan sus pinzas.
+        if logicalNote < 4 and not opponentNotesEnabled() then return end
+
+        activeLaneCount = getActiveLaneCount()
+        local note = strumIndexForNote(logicalNote)
+        local total = getStrumCount()
+        if note < 0 or note >= total then return end
 
         -- Evita que se dispare dos veces sobre el mismo strum
         if pincers[note] then return end
@@ -63,9 +119,9 @@ function onEvent(name, v1, v2)
         cancelTween('TerminationNoteAlpha'..note)
         pincers[note] = {attached = false, startY = startY, speed = speed}
 
-        local name = 'TermOutPincer'..note
+        local pincerName = 'TermOutPincer'..note
         createPincer(note, startY - (DISTANCE * dv))
-        doTweenY('TermOutIn'..note, name, startY, ENTER_TIME, 'cubeOut')
+        doTweenY('TermOutIn'..note, pincerName, startY, ENTER_TIME, 'cubeOut')
     end
 end
 
